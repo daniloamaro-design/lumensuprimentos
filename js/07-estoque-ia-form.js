@@ -479,11 +479,13 @@ let _svHousesData = {};
 // silenciosamente tudo que não estivesse nas primeiras 1000 (os IDs mais
 // baixos/antigos) — foi o que fez entradas/saídas recentes sumirem do
 // Estoque Atual depois do fix anterior (que tirou a paginação por engano).
-async function svBuscarTudo(tabela, colunas) {
+async function svBuscarTudo(tabela, colunas, aplicarFiltro) {
   const PAGINA = 1000;
   let tudo = [], offset = 0;
   while (true) {
-    const { data, error } = await window._sb.from(tabela).select(colunas).range(offset, offset + PAGINA - 1);
+    let q = window._sb.from(tabela).select(colunas);
+    if (aplicarFiltro) q = aplicarFiltro(q).order('id');   // ordem estável quando há filtro
+    const { data, error } = await q.range(offset, offset + PAGINA - 1);
     if (error) throw error;
     tudo = tudo.concat(data || []);
     if (!data || data.length < PAGINA) break;
@@ -808,7 +810,8 @@ async function svOpenHouse(casa) {
         </div>
       </td>
       <td><span class="sv-badge ${st.cls}">${st.label}</span></td>
-      <td style="text-align:center">${delBtn}</td>
+      <td style="text-align:center;white-space:nowrap;"><button title="Ver o histórico de movimentações deste produto" onclick="svHistoricoProduto('${casa}','${r.catKey}','${r.prodId}')"
+           style="background:none;border:none;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:6px;opacity:0.8;">🕘</button>${delBtn}</td>
     </tr>`;
     _svAllRows.push({ cat: r.catKey, nome: r.nome, html: _rowHtml });
     return _rowHtml;
@@ -817,6 +820,67 @@ async function svOpenHouse(casa) {
   // Apply any active filter (e.g. after refresh)
   svFilterRows();
 }
+
+// ── Histórico de movimentações de um produto numa casa ──────────────────────
+// Lista cada entrada/saída (inclusive os ajustes de inventário), com o saldo acumulado
+// depois de cada uma — para entender de onde vem um saldo (ex.: negativo).
+async function svHistoricoProduto(casa, catKey, prodId) {
+  const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const nome = nomeProdutoAtual(catKey, prodId, '');
+  let m = document.getElementById('modal-sv-hist');
+  if (!m) { m = document.createElement('div'); m.className = 'modal-overlay hidden'; m.id = 'modal-sv-hist'; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="max-width:900px;width:96vw;">
+    <div class="modal-header"><div class="modal-title">🕘 Histórico — ${esc(nome)} · ${esc(casa)}</div><button class="modal-close" onclick="closeModal('modal-sv-hist')">×</button></div>
+    <div class="modal-body" id="sv-hist-body"><div class="loading-state"><div class="spinner spinner-dark"></div>Carregando movimentações…</div></div></div>`;
+  openModal('modal-sv-hist');
+  const corpo = document.getElementById('sv-hist-body');
+  try {
+    const [itens, movs, invSnap] = await Promise.all([
+      svBuscarTudo('movement_items', 'movement_id, qty, unidade', q => q.eq('cat_key', catKey).eq('prod_id', prodId)),
+      svBuscarTudo('movements', 'id, code, type, date, date_str, obs, registered_by, created_at', q => q.eq('house', casa)),
+      db.collection('inventarios').where('casa', '==', casa).where('status', '==', 'pendente').get().catch(() => ({ docs: [] })),
+    ]);
+    const porMov = {};
+    itens.forEach(i => { porMov[i.movement_id] = (porMov[i.movement_id] || 0) + (Number(i.qty) || 0); });
+    const un = (itens[0] && itens[0].unidade) || '';
+    const linhas = movs.filter(x => porMov[x.id] != null)
+      .map(x => ({ ...x, qty: porMov[x.id], quando: new Date(x.created_at || x.date || 0).getTime() || 0 }))
+      .sort((a, b) => a.quando - b.quando);
+    let saldo = 0, totE = 0, totS = 0, primeiroNeg = null;
+    linhas.forEach(l => {
+      if (l.type === 'entrada') { saldo += l.qty; totE += l.qty; } else { saldo -= l.qty; totS += l.qty; }
+      l.saldo = saldo;
+      if (saldo < -0.0001 && !primeiroNeg) primeiroNeg = l;
+    });
+    const f = n => String(Math.round(n * 100) / 100).replace('.', ',');
+    const pend = invSnap.docs.map(d => d.data()).filter(inv => (inv.itens || []).some(i => i.catKey === catKey && i.prodId === prodId));
+    const fmtData = l => l.date ? new Date(l.date + 'T00:00:00').toLocaleDateString('pt-BR') : (l.created_at ? new Date(l.created_at).toLocaleDateString('pt-BR') : '—');
+    corpo.innerHTML = `
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;font-size:13px;">
+        <span style="color:var(--ok);font-weight:700;">+${f(totE)} ${esc(un)} entradas</span>
+        <span style="color:var(--danger);font-weight:700;">−${f(totS)} ${esc(un)} saídas</span>
+        <span style="font-weight:800;${saldo < 0 ? 'color:var(--danger);' : ''}">Saldo atual: ${f(saldo)} ${esc(un)}</span>
+        <span class="text-muted">${linhas.length} movimentação(ões)</span>
+      </div>
+      ${pend.length ? `<div style="border:1px solid var(--warn,#d97706);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;">⏳ Há <b>${pend.length}</b> inventário(s) deste produto <b>aguardando autorização</b> — o estoque só muda quando for autorizado (aba Ajustes/Inventários).</div>` : ''}
+      ${primeiroNeg ? `<div style="border:1px solid var(--danger,#dc2626);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;">⚠️ O saldo ficou negativo pela primeira vez em <b>${fmtData(primeiroNeg)}</b> (${esc(primeiroNeg.code || '—')}), ao registrar uma saída de ${f(primeiroNeg.qty)} ${esc(un)}.</div>` : ''}
+      <div class="table-wrap" style="max-height:55vh;overflow:auto;"><table class="fin-table"><thead><tr><th>Data</th><th>Código</th><th>Tipo</th><th style="text-align:right;">Qtd</th><th style="text-align:right;">Saldo depois</th><th>Observação / Quem registrou</th></tr></thead><tbody>
+      ${linhas.length ? linhas.slice().reverse().map(l => {
+        const inv = /Inventário/i.test(l.obs || '') || /-INV-/.test(l.code || '');
+        const ent = l.type === 'entrada';
+        return `<tr><td style="white-space:nowrap;">${fmtData(l)}</td><td style="font-size:11px;">${esc(l.code || '—')}</td>
+          <td><span style="font-weight:700;color:${ent ? 'var(--ok)' : 'var(--danger)'};">${ent ? 'Entrada' : 'Saída'}</span>${inv ? ' <span title="Ajuste gerado por inventário autorizado" style="font-size:11px;">📋 inventário</span>' : ''}</td>
+          <td style="text-align:right;font-weight:600;">${ent ? '+' : '−'}${f(l.qty)}</td>
+          <td style="text-align:right;font-weight:700;${l.saldo < 0 ? 'color:var(--danger);' : ''}">${f(l.saldo)}</td>
+          <td style="font-size:11px;color:var(--text-muted);">${esc(l.obs || '')}${l.registered_by ? ` <i>— ${esc(l.registered_by)}</i>` : ''}</td></tr>`;
+      }).join('') : '<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text-muted);">Nenhuma movimentação encontrada.</td></tr>'}
+      </tbody></table></div>`;
+  } catch (e) {
+    console.error('svHistoricoProduto', e);
+    corpo.innerHTML = `<div style="color:var(--danger);padding:16px;">Erro ao carregar o histórico: ${esc(e.message || e)}</div>`;
+  }
+}
+window.svHistoricoProduto = svHistoricoProduto;
 
 // State for category filter
 let _svCatFilter = 'todos';

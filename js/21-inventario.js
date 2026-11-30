@@ -77,7 +77,9 @@ async function invCarregarProdutos() {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;">
         ${cat.produtos.map(p => {
           const key = `${catKey}|${p.id}`;
-          const sistema = Math.max(0, _invEstoqueCalculado[key] || 0);
+          // Saldo REAL do sistema (pode ser negativo): a diferença do inventário é calculada sobre ele.
+          // Antes o negativo era escondido como 0, então o ajuste não zerava o saldo negativo.
+          const sistema = Math.round((_invEstoqueCalculado[key] || 0) * 10000) / 10000;
           return `
             <div class="card" style="padding:10px 12px;display:flex;align-items:center;gap:10px;">
               <div style="flex:1;min-width:0;">
