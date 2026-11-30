@@ -479,17 +479,25 @@ let _svHousesData = {};
 // silenciosamente tudo que não estivesse nas primeiras 1000 (os IDs mais
 // baixos/antigos) — foi o que fez entradas/saídas recentes sumirem do
 // Estoque Atual depois do fix anterior (que tirou a paginação por engano).
+// Paginação por CHAVE (id > último id) em vez de offset: com offset alto (ex.: 11000) o Postgres
+// precisa varrer e descartar todas as linhas anteriores e estoura o tempo (erro 500 / statement
+// timeout). Pela chave, cada página usa o índice da chave primária e leva o mesmo tempo.
 async function svBuscarTudo(tabela, colunas, aplicarFiltro) {
   const PAGINA = 1000;
-  let tudo = [], offset = 0;
+  if (!/(^|[\s,])id([\s,]|$)/.test(colunas)) colunas = 'id, ' + colunas;
+  let tudo = [], ultimo = null;
   while (true) {
     let q = window._sb.from(tabela).select(colunas);
-    if (aplicarFiltro) q = aplicarFiltro(q).order('id');   // ordem estável quando há filtro
-    const { data, error } = await q.range(offset, offset + PAGINA - 1);
-    if (error) throw error;
-    tudo = tudo.concat(data || []);
-    if (!data || data.length < PAGINA) break;
-    offset += PAGINA;
+    if (aplicarFiltro) q = aplicarFiltro(q);
+    if (ultimo !== null) q = q.gt('id', ultimo);
+    q = q.order('id', { ascending: true }).limit(PAGINA);
+    let res = await q;
+    if (res.error) { await new Promise(r => setTimeout(r, 800)); res = await q; }   // 1 nova tentativa
+    if (res.error) throw res.error;
+    const data = res.data || [];
+    tudo = tudo.concat(data);
+    if (data.length < PAGINA) break;
+    ultimo = data[data.length - 1].id;
   }
   return tudo;
 }
@@ -503,6 +511,30 @@ async function svBuscarTudo(tabela, colunas, aplicarFiltro) {
 // pra não precisar mexer em quem consome (só monta house/type/items, os
 // únicos campos de movement que esta tela usa).
 async function svCarregarMovements() {
+  // Caminho rápido: o banco soma (função estoque_saldos, migração 057) e devolve só o total por
+  // casa/produto. Cada linha vira 2 "movimentos" de resumo (entrada e saída) no mesmo formato de antes.
+  // Se a função ainda não existir no banco, cai no caminho antigo (baixar tudo e somar aqui).
+  try {
+    const PAG = 1000;
+    let linhas = [], ini = 0;
+    while (true) {
+      const { data, error } = await window._sb.rpc('estoque_saldos').range(ini, ini + PAG - 1);
+      if (error) throw error;
+      linhas = linhas.concat(data || []);
+      if (!data || data.length < PAG) break;
+      ini += PAG;
+    }
+    const docs = [];
+    linhas.forEach((r, i) => {
+      const item = q => [{ catKey: r.cat_key, prodId: r.prod_id, unidade: r.unidade, prodNome: r.prod_nome, qty: q }];
+      const e = Number(r.entradas) || 0, s = Number(r.saidas) || 0;
+      if (e) docs.push({ id: 'e' + i, data: () => ({ house: r.house, type: 'entrada', items: item(e) }) });
+      if (s) docs.push({ id: 's' + i, data: () => ({ house: r.house, type: 'saida', items: item(s) }) });
+    });
+    return { docs };
+  } catch (e) {
+    console.warn('estoque_saldos indisponível — usando o cálculo no navegador (aplique a migração 057):', e && e.message ? e.message : e);
+  }
   const [movs, itens] = await Promise.all([
     svBuscarTudo('movements', 'id, house, type'),
     svBuscarTudo('movement_items', 'movement_id, cat_key, prod_id, unidade, prod_nome, qty'),
