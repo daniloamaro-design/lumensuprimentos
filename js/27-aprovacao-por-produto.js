@@ -261,9 +261,17 @@ async function apfSalvarSelecao(silencioso) {
     for (const q of _apf.cots) {
       const tem = partes.some(p => p.cot.id === q.id);
       const st = tem ? 'aprovado' : 'recusado';
-      await db.collection('quotations').doc(q.id).update({
-        status: st, statusCoordenador: st, coordenadorNome: currentUserData?.name || '', coordenadorEm: agora, statusGerente: 'pendente',
-      });
+      const upd = { status: st, statusCoordenador: st, coordenadorNome: currentUserData?.name || '', coordenadorEm: agora, statusGerente: 'pendente' };
+      // O valor da cotação passa a ser só o que foi escolhido nesse fornecedor, para que relatórios e
+      // comparativos (que somam as cotações aprovadas) já reflitam a seleção. O total cotado fica em valorCotado.
+      const parte = partes.find(p => p.cot.id === q.id);
+      if (parte) {
+        const original = parseFloat(q.valorCotado) || parseFloat(q.valor) || 0;
+        upd.valorCotado = original;
+        upd.valor = Math.abs(original - parte.valor) > 0.005 ? parte.valor : original;
+      }
+      await db.collection('quotations').doc(q.id).update(upd);
+      if (parte) { q.valorCotado = upd.valorCotado; q.valor = upd.valor; }
     }
     await db.collection('orders').doc(_apf.pedido.id).update({
       divisaoFornecedores: { etapa: 'coordenador', porItem: { ..._apf.sel }, por: currentUserData?.name || '', em: new Date().toISOString() },
@@ -324,7 +332,7 @@ async function apfAprovarEliberar() {
       } catch (e) { console.warn('prazo', e); }
 
       // cotação aprovada: valor = só a parte escolhida (guarda o total original na obs)
-      const totalOriginal = parseFloat(cot.valor) || 0;
+      const totalOriginal = parseFloat(cot.valorCotado) || parseFloat(cot.valor) || 0;
       const upd = { status: 'aprovado', statusCoordenador: 'aprovado', statusGerente: 'aprovado', gerenteNome: currentUserData?.name || '', gerenteEm: agora, approvedAt: agora };
       if (Math.abs(totalOriginal - valor) > 0.005) { upd.valor = valor; upd.obs = `${cot.obs ? cot.obs + ' | ' : ''}Aprovação parcial: ${chaves.length} de ${_apf.itens.length} produto(s) — cotação original ${_apfBRL(totalOriginal)}`; }
       await db.collection('quotations').doc(cot.id).update(upd);
@@ -401,7 +409,7 @@ window.opcValorAutorizado = opcValorAutorizado;
 // Valor mostrado na linha da cotação em Orçamentos Pendentes. Se o pedido foi dividido por produto,
 // mostra só o que foi escolhido nesse fornecedor (e o total cotado, riscado, para referência).
 function opcValorExibido(pedido, q, FMT) {
-  const cheio = parseFloat(q.valor) || 0;
+  const cheio = parseFloat(q.valorCotado) || parseFloat(q.valor) || 0;
   const div = pedido?.divisaoFornecedores;
   if (!(div && div.porItem)) return cheio > 0 ? FMT(cheio) : '—';
   let tot = 0, n = 0;

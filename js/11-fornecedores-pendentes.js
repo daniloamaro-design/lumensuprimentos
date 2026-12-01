@@ -1202,7 +1202,7 @@ function opcRenderizar() {
             : q.status === 'recusado'
             ? '<span class="badge badge-danger">❌ Recusado</span>'
             : '<span class="badge badge-gray">⏳ Pendente</span>';
-          const menorPreco = (opcCotacoes[p.id]||[]).length > 1 && parseFloat(q.valor) === Math.min(...(opcCotacoes[p.id]||[]).map(x => parseFloat(x.valor)));
+          const menorPreco = (opcCotacoes[p.id]||[]).length > 1 && (parseFloat(q.valorCotado) || parseFloat(q.valor)) === Math.min(...(opcCotacoes[p.id]||[]).map(x => parseFloat(x.valorCotado) || parseFloat(x.valor)));
 
           html += `<tr id="opc-cot-${q.id}" style="${corRow}">
             <td>
@@ -1279,7 +1279,7 @@ function opcRenderizar() {
           : q.status === 'recusado'
           ? '<span class="badge badge-danger">❌ Recusado</span>'
           : '<span class="badge badge-gray">⏳ Pendente</span>';
-        const menorPreco = (opcCotacoes[p.id]||[]).length > 1 && parseFloat(q.valor) === Math.min(...(opcCotacoes[p.id]||[]).map(x => parseFloat(x.valor)));
+        const menorPreco = (opcCotacoes[p.id]||[]).length > 1 && (parseFloat(q.valorCotado) || parseFloat(q.valor)) === Math.min(...(opcCotacoes[p.id]||[]).map(x => parseFloat(x.valorCotado) || parseFloat(x.valor)));
 
         html += `<tr id="opc-cot-${q.id}" style="${corRow}">
           <td>
