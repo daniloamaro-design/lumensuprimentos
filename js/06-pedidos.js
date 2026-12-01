@@ -397,7 +397,7 @@ async function submitOrder() {
 
 // Estorna as transferências automáticas confirmadas geradas pela avaliação de estoque
 // do pedido (mesmo estorno de cancelarTransferencia(): movimentos inversos + status cancelada).
-async function _estornarTransferenciasDoPedido(orderId) {
+async function _estornarTransferenciasDoPedido(orderId, motivo = 'editado') {
   const snap = await db.collection('transferencias').where('orderId', '==', orderId).where('status', '==', 'confirmada').get();
   if (snap.empty) return;
   if (!TRANSF_CANCEL_ROLES.includes(currentUserData.role)) {
@@ -408,8 +408,8 @@ async function _estornarTransferenciasDoPedido(orderId) {
   snap.docs.forEach(d => {
     const t = d.data();
     const base = { date: hoje, dateStr: hojeStr, items: t.items || [], registeredBy: currentUserData.name, registeredUid: currentUser.uid, isTransferencia: true, isEstorno: true, createdAt: firebase.firestore.FieldValue.serverTimestamp() };
-    batch.set(db.collection('movements').doc(), { ...base, code: `${t.code}-EST-ENT`, house: t.origem, type: 'entrada', obs: `Estorno da transferência ${t.code} (pedido ${t.orderCode} editado)` });
-    batch.set(db.collection('movements').doc(), { ...base, code: `${t.code}-EST-SAI`, house: t.destino, type: 'saida', obs: `Estorno da transferência ${t.code} (pedido ${t.orderCode} editado)` });
+    batch.set(db.collection('movements').doc(), { ...base, code: `${t.code}-EST-ENT`, house: t.origem, type: 'entrada', obs: `Estorno da transferência ${t.code} (pedido ${t.orderCode} ${motivo})` });
+    batch.set(db.collection('movements').doc(), { ...base, code: `${t.code}-EST-SAI`, house: t.destino, type: 'saida', obs: `Estorno da transferência ${t.code} (pedido ${t.orderCode} ${motivo})` });
     batch.update(db.collection('transferencias').doc(d.id), { status: 'cancelada', canceladoEm: firebase.firestore.FieldValue.serverTimestamp(), canceladoPor: currentUserData.name || '', canceladoPorUid: currentUser.uid });
   });
   await batch.commit();
@@ -1273,12 +1273,34 @@ async function showOrderDetail(docId) {
 
 async function updateOrderStatus() {
   if (!currentDetailOrderId) return;
-  const status = document.getElementById('order-status-select').value;
+  const sel = document.getElementById('order-status-select');
+  const status = sel.value;
+  const statusAnterior = (detailOrderData && detailOrderData.status) || 'aguardando_estoque';
+  const voltarSelect = () => { if (sel) sel.value = statusAnterior; };
   try {
+    // Cancelar o pedido com transferência de estoque já confirmada: avisa e cancela tudo junto
+    // (movimentos inversos devolvem os itens à origem). Se não confirmar, o pedido NÃO é cancelado.
+    if (status === 'cancelado' && statusAnterior !== 'cancelado') {
+      const tSnap = await db.collection('transferencias').where('orderId', '==', currentDetailOrderId).where('status', '==', 'confirmada').get();
+      if (!tSnap.empty) {
+        if (!TRANSF_CANCEL_ROLES.includes(currentUserData.role)) {
+          showToast('⛔ Este pedido já teve transferência de estoque. Só gestão, compras e estoque podem cancelá-lo.');
+          voltarSelect(); return;
+        }
+        const lista = tSnap.docs.map(d => { const t = d.data(); return `• ${t.code}: ${t.origem} → ${t.destino}`; }).join('\n');
+        const aviso = 'Este pedido já teve transferência de estoque confirmada:\n\n' + lista + '\n\n'
+          + 'Ao cancelar o pedido, ' + (tSnap.size > 1 ? 'essas transferências serão canceladas' : 'essa transferência será cancelada')
+          + ' junto: os itens voltam ao estoque da origem e saem do estoque do destino.\n\nCancelar o pedido e estornar tudo?';
+        if (!confirm(aviso)) {
+          voltarSelect(); showToast('Nada foi alterado.'); return;
+        }
+        await _estornarTransferenciasDoPedido(currentDetailOrderId, 'cancelado');
+      }
+    }
     await db.collection('orders').doc(currentDetailOrderId).update({ status, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
     showToast(`✅ Status atualizado: ${status}`);
     loadAllOrders();
-  } catch(e) { showToast('Erro ao atualizar status: ' + e.message); }
+  } catch(e) { voltarSelect(); showToast('Erro ao atualizar status: ' + e.message); }
 }
 
 // ─────────────────────────────────────────────
