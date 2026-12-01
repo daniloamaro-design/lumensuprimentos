@@ -1211,7 +1211,7 @@ function opcRenderizar() {
             </td>
             <td style="font-size:13px;">${p.house||'—'}</td>
             <td class="td-total" style="text-align:right;font-size:14px;">
-              ${q.valor > 0 ? FMT_OPC(parseFloat(q.valor)) : '—'}
+              ${opcValorExibido(p, q, FMT_OPC)}
               ${menorPreco ? '<br><span style="font-size:10px;color:var(--ok);font-weight:700;">★ Menor preço</span>' : ''}
             </td>
             <td style="font-size:12px;color:var(--text-muted);">${q.validade || '—'}</td>
@@ -1292,7 +1292,7 @@ function opcRenderizar() {
             ${q.fornecedorNome||'—'}
             ${menorPreco ? '<br><span style="font-size:10px;color:var(--ok);font-weight:700;">★ Menor preço</span>' : ''}
           </td>
-          <td class="td-total" style="text-align:right;font-size:15px;">${q.valor > 0 ? FMT_OPC(parseFloat(q.valor)) : '—'}</td>
+          <td class="td-total" style="text-align:right;font-size:15px;">${opcValorExibido(p, q, FMT_OPC)}</td>
           <td style="font-size:12px;color:var(--text-muted);">${q.validade || '—'}</td>
           <td style="font-size:12px;color:var(--text-muted);max-width:180px;">${q.obs || '—'}</td>
           <td style="text-align:center;">${statusBadge}</td>

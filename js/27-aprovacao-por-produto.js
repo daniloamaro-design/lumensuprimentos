@@ -397,3 +397,22 @@ function opcValorAutorizado(pedido, q) {
   return parseFloat(q.valor) || 0;
 }
 window.opcValorAutorizado = opcValorAutorizado;
+
+// Valor mostrado na linha da cotação em Orçamentos Pendentes. Se o pedido foi dividido por produto,
+// mostra só o que foi escolhido nesse fornecedor (e o total cotado, riscado, para referência).
+function opcValorExibido(pedido, q, FMT) {
+  const cheio = parseFloat(q.valor) || 0;
+  const div = pedido?.divisaoFornecedores;
+  if (!(div && div.porItem)) return cheio > 0 ? FMT(cheio) : '—';
+  let tot = 0, n = 0;
+  Object.entries(div.porItem).forEach(([key, qid]) => {
+    if (qid !== q.id) return;
+    const it = (Array.isArray(q.itens) ? q.itens : []).find(i => i.catKey + '|' + i.prodId === key);
+    if (it) { tot += (parseFloat(it.valorUnit) || 0) * (Number(it.qty) || 0); n++; }
+  });
+  tot = Math.round(tot * 100) / 100;
+  if (!n) return `<span style="color:var(--text-muted);">—</span><br><span style="font-size:10px;color:var(--text-muted);">nenhum item escolhido</span>`;
+  const riscado = Math.abs(cheio - tot) > 0.005 ? `<br><span style="font-size:10px;color:var(--text-muted);text-decoration:line-through;">cotado ${FMT(cheio)}</span>` : '';
+  return `${FMT(tot)}<br><span style="font-size:10px;color:var(--text-muted);">${n} item(ns) escolhido(s)</span>${riscado}`;
+}
+window.opcValorExibido = opcValorExibido;
