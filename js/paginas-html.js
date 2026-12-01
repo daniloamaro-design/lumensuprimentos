@@ -1595,6 +1595,7 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
   <div class="opc-sub-tabs">
     <button class="opc-sub-tab active" id="opc-tab-pendentes" onclick="opcSetSubTab('pendentes')">📋 Pendentes</button>
     <button class="opc-sub-tab" id="opc-tab-historico" onclick="opcSetSubTab('historico')">📂 Histórico de Autorizados</button>
+    <button class="opc-sub-tab" id="opc-tab-aprovados-forn" onclick="apfdAbrir()" title="Total aprovado por fornecedor num período, com detalhe por pedido">💰 Aprovados por fornecedor</button>
   </div>
 
   <!-- ════════ ABA: PENDENTES ════════ -->
