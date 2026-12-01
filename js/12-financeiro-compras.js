@@ -191,6 +191,41 @@ function finSetTab(tab, btn) {
   }
 }
 
+// Completa o vencimento de cada lançamento, só em memória (não grava nada):
+//  1) lançamento novo só tem vencimentoStr (data) e não o número de série que as contas usam para "vencido"
+//     e "próximo vencimento" → calcula o número a partir da data;
+//  2) lançamento sem vencimento nenhum → estima: data da compra + prazo do cadastro do fornecedor
+//     (marcado como _vencEstimado, e a tela mostra "estimado").
+function _finCompletarVencimentos(lista) {
+  const serialDeData = (y, m, d) => Math.floor(Date.UTC(y, m - 1, d) / 86400000) + 25569;
+  const isoDeSerial = s => { const dt = new Date(Math.round((s - 25569) * 86400000)); return dt.toISOString().slice(0, 10); };
+  const sups = (typeof suppliersCache !== 'undefined' && Array.isArray(suppliersCache)) ? suppliersCache : [];
+  const prazoDe = d => {
+    let s = d.fornecedorId ? sups.find(x => x.id === d.fornecedorId) : null;
+    if (!s) { const nome = _finNomeResolvido(d.fornecedor); s = sups.find(x => _finNomeResolvido(x.nome) === nome || x.nome === d.fornecedor); }
+    if (s && s.prazo != null && s.prazo !== '') return s.prazo === 'a_vista' ? 0 : (parseInt(s.prazo) || 0);
+    return parseInt(d.diasPrazo) || null;
+  };
+  lista.forEach(d => {
+    if (d.vencimentoSerial) return;
+    const str = String(d.vencimentoStr || '').trim();
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+    if (m) { d.vencimentoSerial = serialDeData(+m[1], +m[2], +m[3]); return; }
+    m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(str);
+    if (m) { d.vencimentoSerial = serialDeData(+m[3], +m[2], +m[1]); return; }
+    if (str && str !== '—') return;
+    const dias = prazoDe(d);
+    if (dias == null) return;
+    let base = parseFloat(d.dataCompraSerial) || 0;
+    if (base > 1e6) base = base / 86400000 + 25569;            // veio em milissegundos
+    if (!base) { const c = d.createdAt && d.createdAt.toDate ? d.createdAt.toDate() : (d.createdAt ? new Date(d.createdAt) : null); if (c && !isNaN(c)) base = c.getTime() / 86400000 + 25569; }
+    if (!base) return;
+    d.vencimentoSerial = Math.floor(base) + dias;
+    d.vencimentoStr = isoDeSerial(d.vencimentoSerial);
+    d._vencEstimado = true;
+  });
+}
+
 // ── Carrega dados do Firestore ─────────────────────────────
 async function finCarregarDados() {
   try {
@@ -208,6 +243,7 @@ async function finCarregarDados() {
     // aparecem como opções (e filtros) separados, mesmo já sendo o mesmo
     // fornecedor no Saldo Devedor.
     await _caGarantirFornecedores();
+    _finCompletarVencimentos(finDados);
     finPopularFiltrosDinamicos();
     finAplicarFiltros();
   } catch(e) {
@@ -1508,7 +1544,7 @@ function pagRenderizarTabela() {
                   isVencido ? 'background:rgba(198,40,40,0.08);' : '';
 
     const vencLabel = d.vencimentoStr
-      ? `${vencBR(d.vencimentoStr)}${isVencido ? `<br><span style="color:var(--danger);font-size:10px;font-weight:700;">⚠️ ${diasVenc}d atrasado</span>` : ''}`
+      ? `${vencBR(d.vencimentoStr)}${d._vencEstimado ? '<br><span style="color:var(--text-muted);font-size:10px;" title="Sem vencimento lançado: data da compra + prazo do cadastro do fornecedor">estimado (prazo do fornecedor)</span>' : ''}${isVencido ? `<br><span style="color:var(--danger);font-size:10px;font-weight:700;">⚠️ ${diasVenc}d atrasado</span>` : ''}`
       : '—';
 
     const valorPagoParcial = Number(d.valorPago) || 0;
