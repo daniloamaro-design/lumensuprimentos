@@ -41,7 +41,7 @@ _SPG.var = {
   linha: l => [l.pedidoRef || '—', l.fornecedor || '—', l.destinatario || '—', vencBR(l.vencimentoStr) || '—'],
 };
 const _spgListas = { categorias: [], centros: [] };
-const _spgNovoEstado = extra => Object.assign({ lista: [], sel: new Set(), fForn: '', fCasa: '', busca: '', ordem: null }, extra || {});
+const _spgNovoEstado = extra => Object.assign({ lista: [], sel: new Set(), fForn: [], fCasa: [], busca: '', ordem: null }, extra || {});
 const _spgEstado = { sup: _spgNovoEstado({ filtroNF: 'todos' }), pas: _spgNovoEstado(), var: _spgNovoEstado({ filtroNF: 'todos' }) };
 // Colunas que dá para ordenar clicando no título (rótulo da coluna → valor usado na ordenação).
 const _spgOrdenaveis = {
@@ -72,23 +72,53 @@ window.spgOrdenar = spgOrdenar;
 function spgFiltro(k, campo, valor) { _spgEstado[k][campo] = valor; spgRenderizar(k); }
 window.spgFiltro = spgFiltro;
 function spgLimparFiltros(k) {
-  Object.assign(_spgEstado[k], { fForn: '', fCasa: '', busca: '', ordem: null });
+  Object.assign(_spgEstado[k], { fForn: [], fCasa: [], busca: '', ordem: null });
+  const b = document.getElementById(`spg-${k}-f-busca`); if (b) b.value = '';
   _spgPopularFiltros(k);
   spgRenderizar(k);
 }
 window.spgLimparFiltros = spgLimparFiltros;
 // Preenche os selects de Fornecedor e Casa/Setor com o que existe na lista carregada.
+// Filtros de seleção múltipla (fornecedor e casa/setor): lista com caixinhas dentro de um <details>.
+const _spgRotulos = { fForn: ['Todos os fornecedores', 'fornecedor(es)'], fCasa: ['Todas as casas', 'casa(s)'] };
+function _spgRotuloMs(k, campo) {
+  const a = _spgEstado[k][campo] || [];
+  let [todos, un] = _spgRotulos[campo];
+  if (campo === 'fCasa' && k === 'var') { todos = 'Todos os setores'; un = 'setor(es)'; }
+  return a.length === 0 ? todos : (a.length === 1 ? a[0] : `${a.length} ${un}`);
+}
 function _spgPopularFiltros(k) {
   const st = _spgEstado[k], esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const montar = (id, campo, chave, rotulo) => {
-    const sel = document.getElementById(id); if (!sel) return;
+  const montar = (campo, chave) => {
+    const box = document.getElementById(`spg-${k}-f-${campo === 'fForn' ? 'forn' : 'casa'}`); if (!box) return;
     const vals = [...new Set(st.lista.map(l => String(l[chave] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    if (st[campo] && !vals.includes(st[campo])) st[campo] = '';
-    sel.innerHTML = `<option value="">${rotulo}</option>` + vals.map(v => `<option value="${esc(v)}"${v === st[campo] ? ' selected' : ''}>${esc(v)}</option>`).join('');
+    st[campo] = (st[campo] || []).filter(v => vals.includes(v));
+    box.querySelector('.spg-ms-lista').innerHTML =
+      `<button type="button" class="btn btn-outline btn-sm" style="width:100%;margin-bottom:6px;font-size:11px;" onclick="spgMsLimpar('${k}','${campo}')">Limpar seleção</button>` +
+      vals.map(v => `<label style="display:flex;align-items:center;gap:6px;padding:4px 2px;font-size:12px;cursor:pointer;white-space:nowrap;"><input type="checkbox" value="${esc(v)}"${st[campo].includes(v) ? ' checked' : ''} onchange="spgMsToggle('${k}','${campo}',this.value,this.checked)"> ${esc(v)}</label>`).join('');
+    box.querySelector('summary').textContent = _spgRotuloMs(k, campo);
   };
-  montar(`spg-${k}-f-forn`, 'fForn', 'fornecedor', 'Todos os fornecedores');
-  montar(`spg-${k}-f-casa`, 'fCasa', 'destinatario', k === 'var' ? 'Todos os setores' : 'Todas as casas');
+  montar('fForn', 'fornecedor');
+  montar('fCasa', 'destinatario');
 }
+function spgMsToggle(k, campo, valor, marcado) {
+  const st = _spgEstado[k], a = st[campo] || (st[campo] = []);
+  const i = a.indexOf(valor);
+  if (marcado && i < 0) a.push(valor); else if (!marcado && i >= 0) a.splice(i, 1);
+  const box = document.getElementById(`spg-${k}-f-${campo === 'fForn' ? 'forn' : 'casa'}`);
+  if (box) box.querySelector('summary').textContent = _spgRotuloMs(k, campo);
+  spgRenderizar(k);
+}
+function spgMsLimpar(k, campo) {
+  _spgEstado[k][campo] = [];
+  _spgPopularFiltros(k);
+  spgRenderizar(k);
+}
+window.spgMsToggle = spgMsToggle; window.spgMsLimpar = spgMsLimpar;
+// fecha a lista ao clicar fora
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.spg-ms[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
+});
 // nº de colunas da tabela (checkbox + colunas + coluna NF quando houver)
 const _spgColspan = c => c.colunas.length + 1 + (c.nf ? 1 : 0);
 
@@ -123,8 +153,8 @@ function _spgMontarPaginas() {
         <span id="spg-${k}-nfcount" style="font-size:12px;color:var(--text-muted);width:100%;"></span>` : ''}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
-        <select class="form-select" id="spg-${k}-f-forn" onchange="spgFiltro('${k}','fForn',this.value)" style="width:auto;min-width:190px;font-size:12px;padding:5px 10px;"><option value="">Todos os fornecedores</option></select>
-        ${k === 'pas' ? '' : `<select class="form-select" id="spg-${k}-f-casa" onchange="spgFiltro('${k}','fCasa',this.value)" style="width:auto;min-width:170px;font-size:12px;padding:5px 10px;"><option value="">${k === 'var' ? 'Todos os setores' : 'Todas as casas'}</option></select>`}
+        <details class="spg-ms" id="spg-${k}-f-forn" style="position:relative;"><summary class="form-select" style="cursor:pointer;list-style:none;min-width:190px;font-size:12px;padding:5px 10px;">Todos os fornecedores</summary><div class="spg-ms-lista" style="position:absolute;z-index:50;top:100%;left:0;margin-top:2px;min-width:100%;max-height:300px;overflow:auto;background:var(--bg-card,var(--bg,#fff));border:1px solid var(--border,#888);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);"></div></details>
+        ${k === 'pas' ? '' : `<details class="spg-ms" id="spg-${k}-f-casa" style="position:relative;"><summary class="form-select" style="cursor:pointer;list-style:none;min-width:170px;font-size:12px;padding:5px 10px;">${k === 'var' ? 'Todos os setores' : 'Todas as casas'}</summary><div class="spg-ms-lista" style="position:absolute;z-index:50;top:100%;left:0;margin-top:2px;min-width:100%;max-height:300px;overflow:auto;background:var(--bg-card,var(--bg,#fff));border:1px solid var(--border,#888);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);"></div></details>`}
         <input class="form-input" id="spg-${k}-f-busca" placeholder="🔍 Buscar pedido ou fornecedor…" oninput="spgFiltro('${k}','busca',this.value)" style="width:auto;min-width:210px;font-size:12px;padding:5px 10px;">
         <button class="btn btn-outline btn-sm" onclick="spgLimparFiltros('${k}')">✖ Limpar filtros</button>
         <span style="font-size:11px;color:var(--text-muted);">Clique no título de uma coluna para ordenar (A→Z / Z→A).</span>
@@ -297,8 +327,8 @@ function _spgVisiveis(k) {
     // "Sem NF": mostra os que aguardam há mais tempo primeiro (para cobrar a nota).
     r = r.filter(l => !l._temNF).sort((a, b) => (_spgDiasEspera(b) || 0) - (_spgDiasEspera(a) || 0));
   }
-  if (st.fForn) r = r.filter(l => String(l.fornecedor || '').trim() === st.fForn);
-  if (st.fCasa) r = r.filter(l => String(l.destinatario || '').trim() === st.fCasa);
+  if (st.fForn.length) r = r.filter(l => st.fForn.includes(String(l.fornecedor || '').trim()));
+  if (st.fCasa.length) r = r.filter(l => st.fCasa.includes(String(l.destinatario || '').trim()));
   const q = (st.busca || '').trim().toLowerCase();
   if (q) r = r.filter(l => [l.pedidoRef, l.fornecedor, l.destinatario, c.linha(l)[1]].some(v => String(v || '').toLowerCase().includes(q)));
   if (st.ordem) {
