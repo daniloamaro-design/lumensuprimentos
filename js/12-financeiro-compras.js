@@ -173,10 +173,11 @@ function finAtualizarCreditoFornecedor() {
 }
 
 function finSetTab(tab, btn) {
-  ['painel','upload','nfs','pagamentos','saldo'].forEach(t => {
+  ['painel','upload','nfs','conf','pagamentos','saldo'].forEach(t => {
     const content = document.getElementById('fin-tab-content-' + t);
     if (content) content.style.display = t === tab ? '' : 'none';
   });
+  if (tab === 'conf' && typeof confNFAbrir === 'function') confNFAbrir();
   if (tab === 'saldo' && typeof finCarregarSaldoDevedor === 'function') finCarregarSaldoDevedor();
   document.querySelectorAll('.fin-tab-btn').forEach(b => {
     b.style.color = 'var(--text-muted)';

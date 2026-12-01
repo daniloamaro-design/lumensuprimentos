@@ -42,14 +42,25 @@ async function loadIndFornecedores() {
       const snap = await db.collection('suppliers').orderBy('nome').get();
       suppliersCache = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     }
-    const [ordersSnap, blocoSnap] = await Promise.all([
-      db.collection('orders').get(),
-      db.collection('casas_blocos').get()
-    ]);
-    if (Object.keys(CASAS_BLOCOS).length === 0) {
-      blocoSnap.docs.forEach(d => { CASAS_BLOCOS[d.data().nome] = d.data().bloco; });
-    }
-    const orders = ordersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // (a tabela casas_blocos não existe mais: o bloco de cada casa vem de houses e já é carregado em CASAS_BLOCOS)
+    const ordersSnap = await db.collection('orders').get();
+    // Um registro por fornecedor de cada pedido já autorizado/liberado: pedidos divididos entre fornecedores
+    // entram uma vez por fornecedor, com o valor só da parte dele. A data usada é a da liberação.
+    const STATUS_AUTORIZADO = ['pedido_liberado', 'compra_realizada', 'aguardando_nf', 'pendente_pag', 'aprovado', 'concluido'];
+    const orders = [];
+    ordersSnap.docs.forEach(d => {
+      const o = { id: d.id, ...d.data() };
+      if (!STATUS_AUTORIZADO.includes(o.status)) return;
+      const data = o.liberadoEm || o.approvedAt || o.createdAt;
+      const dv = o.divisaoFornecedores;
+      if (dv && dv.etapa === 'final' && Array.isArray(dv.partes) && dv.partes.length) {
+        dv.partes.forEach(p => orders.push({ ...o, supplierId: p.fornecedorId || '', supplierNome: p.fornecedorNome || '', valor: parseFloat(p.valor) || 0, valorEstimado: parseFloat(p.valor) || 0, totalEstimado: parseFloat(p.valor) || 0, createdAt: data }));
+      } else {
+        orders.push({ ...o, supplierId: o.fornecedorId || '', supplierNome: o.fornecedorNome || o.cotacaoFornecedor || '',
+          valor: parseFloat(o.cotacaoValor) || parseFloat(o.nfValor) || 0, valorEstimado: parseFloat(o.cotacaoValor) || parseFloat(o.nfValor) || 0,
+          totalEstimado: parseFloat(o.cotacaoValor) || parseFloat(o.nfValor) || 0, createdAt: data });
+      }
+    });
     const hoje = new Date();
 
     const fornecedoresEnriquecidos = suppliersCache.map(s => {
@@ -160,8 +171,7 @@ function filterIndFornecedores() {
         else if (venc&&venc<hoje) valorVencido+=val;
         else valorAberto+=val;
       });
-      if (peds.length===0 && s.utilizado>0) valorAberto=s.utilizado;
-      return { ...s, valorPago, valorAberto, valorVencido, totalMovimentado: valorPago+valorAberto+valorVencido };
+      return { ...s, valorPago, valorAberto, valorVencido, pedidosNoPeriodo: peds.length, totalMovimentado: valorPago+valorAberto+valorVencido };
     });
   }
   indFornecedoresFiltered = filtered;
@@ -169,14 +179,25 @@ function filterIndFornecedores() {
   renderIndFornecedores();
 }
 
+// Atalhos de período do indicador (data local, segunda a hoje para "Esta semana").
+function indfPeriodoRapido(tipo) {
+  const f = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const hoje = new Date(), ini = new Date(hoje);
+  if (tipo === 'semana') ini.setDate(hoje.getDate() - ((hoje.getDay() + 6) % 7));
+  const de = document.getElementById('indf-de'), ate = document.getElementById('indf-ate');
+  if (de) de.value = f(ini); if (ate) ate.value = f(hoje);
+  filterIndFornecedores();
+}
+window.indfPeriodoRapido = indfPeriodoRapido;
+
 let indfPage = 1;
 function renderIndFornecedores() {
   const sort = document.getElementById('indf-sort')?.value || 'valor-desc';
   let data = (indFornecedoresFiltered || []).slice().sort((a, b) => {
-    if (sort === 'valor-asc')   return (a.valorAberto||0) - (b.valorAberto||0);
+    if (sort === 'valor-asc')   return (a.totalMovimentado||0) - (b.totalMovimentado||0);
     if (sort === 'alpha')       return String(a.nome||'').localeCompare(String(b.nome||''), 'pt-BR');
     if (sort === 'limite-desc') return (Number(b.limite)||0) - (Number(a.limite)||0);
-    return (b.valorAberto||0) - (a.valorAberto||0); // valor-desc default
+    return (b.totalMovimentado||0) - (a.totalMovimentado||0); // valor-desc default
   });
   const totalLimite    = data.reduce((s,x)=>s+x.limite,0);
   const totalUtilizado = data.reduce((s,x)=>s+x.utilizado,0);
@@ -209,7 +230,7 @@ function renderIndFornecedores() {
   const tbody = document.getElementById('indf-tbody');
   document.getElementById('indf-table-sub').textContent = data.length+' fornecedor(es)';
   if (!data.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="text-muted" style="text-align:center;padding:32px;">Nenhum fornecedor encontrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="text-muted" style="text-align:center;padding:32px;">Nenhum fornecedor encontrado.</td></tr>';
   } else {
     const pagObjIndf = paginar(data, indfPage);
     tbody.innerHTML = pagObjIndf.itens.map(s => {
@@ -227,6 +248,7 @@ function renderIndFornecedores() {
         <td><strong>${s.nome}</strong><div style="font-size:11px;color:var(--text-muted);">${s.prazoLabel}</div></td>
         <td style="font-size:12px;">${cats}</td>
         <td style="font-weight:700;color:var(--lumen);">${s.limite>0?FMT_BRL(s.limite):'—'}</td>
+        <td style="font-weight:800;">${FMT_BRL(s.totalMovimentado||0)}${(s.pedidosNoPeriodo!=null)?`<div style="font-size:10px;font-weight:400;color:var(--text-muted);">${s.pedidosNoPeriodo} pedido(s)</div>`:''}</td>
         <td style="font-weight:700;">${FMT_BRL(s.utilizado)}</td>
         <td style="font-weight:700;color:var(--ok);">${FMT_BRL(s.valorPago)}</td>
         <td style="font-weight:700;color:var(--warn);">${FMT_BRL(s.valorAberto)}</td>
@@ -242,7 +264,7 @@ function renderIndFornecedores() {
         <td><span class="badge badge-gray">${s.prazoLabel}</span></td>
         <td>${statusBadge}</td>
       </tr>`;
-    }).join('') + `<tr><td colspan="10" style="padding:0;">${paginacaoHTML(pagObjIndf, 'indfGoToPage')}</td></tr>`;
+    }).join('') + `<tr><td colspan="11" style="padding:0;">${paginacaoHTML(pagObjIndf, 'indfGoToPage')}</td></tr>`;
   }
 
   _renderChartPagoAberto(data);

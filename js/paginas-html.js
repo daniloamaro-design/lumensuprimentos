@@ -1273,6 +1273,13 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
           <input type="date" class="form-input" id="indf-ate" onchange="filterIndFornecedores()">
         </div>
         <div>
+          <label class="form-label">Atalhos</label>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-outline btn-sm" onclick="indfPeriodoRapido('hoje')">Hoje</button>
+            <button class="btn btn-outline btn-sm" onclick="indfPeriodoRapido('semana')">Esta semana</button>
+          </div>
+        </div>
+        <div>
           <label class="form-label">Ordenar por</label>
           <select class="form-select" id="indf-sort" onchange="indfPage=1;renderIndFornecedores()">
             <option value="valor-desc">Valor ↓ (maior)</option>
@@ -1375,6 +1382,7 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
             <th>Fornecedor</th>
             <th>Categorias</th>
             <th>Limite (R$)</th>
+            <th>Total no período (R$)</th>
             <th>Utilizado (R$)</th>
             <th>Pago (R$)</th>
             <th>Em Aberto (R$)</th>
@@ -1385,7 +1393,7 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
           </tr>
         </thead>
         <tbody id="indf-tbody">
-          <tr><td colspan="10" class="text-muted" style="text-align:center;padding:32px;">Clique em Analisar para carregar os dados.</td></tr>
+          <tr><td colspan="11" class="text-muted" style="text-align:center;padding:32px;">Clique em Analisar para carregar os dados.</td></tr>
         </tbody>
       </table>
     </div>
@@ -1897,6 +1905,10 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
       style="padding:10px 18px;border:none;background:none;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer;margin-bottom:-2px;">
       📎 NFs e Boletos
     </button>
+    <button class="fin-tab-btn" id="fin-tab-conf" onclick="finSetTab('conf',this)"
+      style="padding:10px 18px;border:none;background:none;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer;margin-bottom:-2px;">
+      ⚖️ Conferência NF × Orçado
+    </button>
     <button class="fin-tab-btn" id="fin-tab-pagamentos" onclick="finSetTab('pagamentos',this)"
       style="padding:10px 18px;border:none;background:none;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer;margin-bottom:-2px;">
       💳 Pagamentos
@@ -2314,6 +2326,50 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
           <thead><tr><th>Freteiro</th><th style="text-align:right;">Total Pedido</th><th style="text-align:right;">Total Pago</th><th style="text-align:right;">Saldo em Aberto</th><th style="text-align:right;">Limite</th><th style="text-align:right;">% do Limite Consumido</th><th></th></tr></thead>
           <tbody id="fin-saldo-fretes"><tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-muted);">Carregando…</td></tr></tbody>
         </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ABA CONFERÊNCIA NF × ORÇADO -->
+  <div id="fin-tab-content-conf" style="display:none;">
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-body">
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Compara o valor orçado (aprovado) com o valor lançado na nota fiscal anexada ao pedido — vale para qualquer pedido com NF, mesmo depois de o pagamento ser solicitado. Em pedidos divididos entre fornecedores, cada fornecedor é comparado com a própria nota.</div>
+        <div class="fin-filter-bar">
+          <div class="form-group"><label class="form-label">Buscar</label>
+            <input type="text" class="form-input" id="conf-busca" placeholder="Pedido, fornecedor, casa ou nº da NF..." oninput="confNFFiltrar()">
+          </div>
+          <div class="form-group"><label class="form-label">Casa</label>
+            <select class="form-select" id="conf-casa" onchange="confNFFiltrar()"><option value="">Todas</option></select>
+          </div>
+          <div class="form-group"><label class="form-label">Situação</label>
+            <select class="form-select" id="conf-sit" onchange="confNFFiltrar()">
+              <option value="diverg" selected>Só divergentes</option>
+              <option value="maior">NF maior que o orçado</option>
+              <option value="menor">NF menor que o orçado</option>
+              <option value="ok">Conferem</option>
+              <option value="todos">Todos</option>
+            </select>
+          </div>
+          <div class="form-group"><label class="form-label">Pedido de</label><input type="date" class="form-input" id="conf-de" onchange="confNFFiltrar()"></div>
+          <div class="form-group"><label class="form-label">até</label><input type="date" class="form-input" id="conf-ate" onchange="confNFFiltrar()"></div>
+          <div style="align-self:flex-end;display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="export-btn" onclick="confNFAbrir()" title="Recarregar os pedidos e NFs">🔄 Atualizar</button>
+            <button class="export-btn" onclick="confNFExportar()">📥 Exportar planilha</button>
+            <button class="export-btn" onclick="confNFCopiar()" title="Copia o texto das divergências para colar numa mensagem">📋 Copiar resumo</button>
+          </div>
+        </div>
+        <div id="conf-resumo" style="font-size:12.5px;margin-top:10px;color:var(--text-muted);"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body" style="padding:0;">
+        <div class="table-wrap">
+          <table class="fin-table">
+            <thead><tr><th>Pedido</th><th>Casa</th><th>Fornecedor</th><th class="td-r">Orçado</th><th class="td-r">Valor da NF</th><th class="td-r">Diferença</th><th style="text-align:center;">Situação</th><th>NF</th><th></th></tr></thead>
+            <tbody id="conf-tbody"><tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text-muted);">Abra a aba para carregar.</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
