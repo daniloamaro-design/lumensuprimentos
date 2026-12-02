@@ -410,12 +410,16 @@ function spgRenderizar(k) {
     const msg = st.lista.length ? 'Nenhum pedido neste filtro.' : 'Nenhum pagamento aguardando solicitação. 🎉';
     tb.innerHTML = `<tr><td colspan="${_spgColspan(c)}" style="text-align:center;padding:24px;color:var(--text-muted);">${msg}</td></tr>`;
   } else {
+    const podeExcluirLinha = ['admin', 'coordenador'].includes(currentUserData?.role);
+    // Possível duplicado: mais de um lançamento do mesmo pedido, mesmo fornecedor e mesmo valor
+    const chaveDup = l => `${l.pedidoId || l.pedidoRef}|${String(l.fornecedor || '').trim().toLowerCase()}|${(Math.round((Number(l.valor) || 0) * 100) / 100).toFixed(2)}`;
+    const contDup = {}; st.lista.forEach(l => { if (l.pedidoId) contDup[chaveDup(l)] = (contDup[chaveDup(l)] || 0) + 1; });
     tb.innerHTML = vis.map(l => {
       const cel = c.linha(l);
       return `<tr>
         <td><input type="checkbox" ${st.sel.has(l.id) ? 'checked' : ''} onchange="spgToggle('${k}','${l.id}',this.checked)"></td>
         ${c.nf ? `<td>${_spgNfBadge(l)}</td>` : ''}
-        ${cel.slice(0, 3).map((v, i) => `<td>${frtEsc(v)}${i === 0 && (k === 'sup' || k === 'var') && l.pedidoId ? ` <button class="btn btn-secondary btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgVerPedido('${k}','${l.pedidoId}')" title="Abrir o pedido numa janela, sem sair desta aba">👁 Ver</button>` : ''}</td>`).join('')}
+        ${cel.slice(0, 3).map((v, i) => `<td>${frtEsc(v)}${i === 0 && l.pedidoId && contDup[chaveDup(l)] > 1 ? '<div style="font-size:10.5px;color:var(--danger,#dc2626);font-weight:700;" title="Há outro lançamento do mesmo pedido, mesmo fornecedor e mesmo valor">⚠ possível duplicado</div>' : ''}${i === 0 && (k === 'sup' || k === 'var') && l.pedidoId ? ` <button class="btn btn-secondary btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgVerPedido('${k}','${l.pedidoId}')" title="Abrir o pedido numa janela, sem sair desta aba">👁 Ver</button>` : ''}${i === 0 && podeExcluirLinha ? ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;color:var(--danger,#dc2626);" onclick="spgExcluirUm('${k}','${l.id}')" title="Excluir este lançamento (lançamento duplicado) — só admin/coordenador, com confirmação">🗑 Excluir</button>` : ''}</td>`).join('')}
         ${c.editaveis ? _spgSelects(k, l) : ''}
         ${cel.slice(3).map(v => `<td>${frtEsc(v)}</td>`).join('')}
         <td style="text-align:right;font-weight:600;">${frtBRL(l.valor)}</td>
@@ -497,6 +501,47 @@ Para confirmar, digite: EXCLUIR`);
 }
 window.spgRevisarCancelados = spgRevisarCancelados;
 window.spgExcluirCancelados = spgExcluirCancelados;
+// Exclui UM lançamento ainda não solicitado (ex.: duplicado). Só admin/coordenador, com confirmação digitada,
+// backup em arquivo, reconferência no banco e registro de auditoria.
+async function spgExcluirUm(k, id) {
+  if (!['admin', 'coordenador'].includes(currentUserData?.role)) { showToast('Só admin/coordenador pode excluir.'); return; }
+  const st = _spgEstado[k], l = st.lista.find(x => x.id === id);
+  if (!l) return;
+  const ehNFExtra = /-NF\d+$/.test(String(l.pedidoRef || ''));
+  const resp = prompt(`EXCLUIR DEFINITIVAMENTE este lançamento? Não há como voltar.
+
+` +
+    `Pedido: ${l.pedidoRef || '—'}
+Fornecedor: ${l.fornecedor || '—'}
+Casa: ${l.destinatario || '—'}
+Valor: ${frtBRL(l.valor)}
+
+` +
+    (ehNFExtra ? `Atenção: este é o lançamento de uma NF complementar. Se a NF complementar continuar anexada no pedido, o lançamento volta ao salvar a NF de novo — remova a NF complementar no pedido (Anexar NF).
+
+` : '') +
+    `Para confirmar, digite: EXCLUIR`);
+  if (resp === null) return;
+  if (resp.trim() !== 'EXCLUIR') { showToast('Confirmação incorreta — nada foi excluído.'); return; }
+  try {
+    const fin = await db.collection('compras_financeiro').doc(id).get();
+    const fd = fin.exists ? fin.data() : null;
+    if (!fd) { showToast('Esse lançamento já não existe. Atualize a lista.'); return; }
+    if (!fd.aguardaSolicitacao || fd.pagamentoSolicitadoEm || fd.pago === 'Sim') { showToast('⚠️ Esse lançamento já foi solicitado/pago — não foi excluído. Atualize a lista.'); return; }
+    const bk = { id, ...fd };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify([bk], null, 2)], { type: 'application/json' }));
+    a.download = `backup_lancamento_excluido_${(l.pedidoRef || id).replace(/[^A-Za-z0-9_-]/g, '_')}_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    await db.collection('compras_financeiro').doc(id).delete();
+    if (typeof registrarAuditoria === 'function') registrarAuditoria('compras_financeiro', id, 'exclusao_lancamento_duplicado', `${l.pedidoRef || ''} · ${l.fornecedor || ''} · ${l.valor}`);
+    st.lista = st.lista.filter(x => x.id !== id); st.sel.delete(id);
+    showToast('🗑️ Lançamento excluído (backup baixado).');
+    spgRenderizar(k);
+  } catch (e) { console.error('spgExcluirUm', e); showToast('❌ Erro ao excluir: ' + e.message); }
+}
+window.spgExcluirUm = spgExcluirUm;
+
 // Abre o pedido numa janela (modal) por cima desta aba — não troca de página.
 function spgVerPedido(k, pedidoId) {
   if (k === 'sup') { showOrderDetail(pedidoId); return; }

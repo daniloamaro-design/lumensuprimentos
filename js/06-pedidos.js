@@ -1805,6 +1805,15 @@ let _attachBoletoExtras = []; // {id, vencimento, fileUrl, fileName, file}
 let _attachExtraSeq = 0;
 
 function _renderAttachExtras() {
+  // A lista de fornecedores só era carregada ao abrir a tela de Fornecedores; sem isso o seletor da NF 2+ ficava só com
+  // "Mesmo fornecedor da NF principal". Carrega sob demanda e redesenha.
+  if (typeof suppliersCache !== 'undefined' && !suppliersCache.length && !window._attachSupLoading) {
+    window._attachSupLoading = true;
+    db.collection('suppliers').orderBy('nome').get()
+      .then(snap => { suppliersCache = snap.docs.map(d => ({ id: d.id, ...d.data() })); })
+      .catch(e => console.warn('suppliers (anexar NF)', e))
+      .finally(() => { window._attachSupLoading = false; if (suppliersCache.length) _renderAttachExtras(); });
+  }
   const nfEl = document.getElementById('attach-nf-extras-list');
   if (nfEl) nfEl.innerHTML = _attachNfExtras.map((r, i) => {
     const optsForn = '<option value="">Mesmo fornecedor da NF principal</option>' + (typeof suppliersCache !== 'undefined' ? suppliersCache : [])

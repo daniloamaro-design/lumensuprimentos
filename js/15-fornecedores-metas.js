@@ -882,6 +882,24 @@ async function _syncFinanceiroLancar({ pedidoRef, pedidoId, fornecedor, forneced
       if (Object.keys(upd).length) await db.collection('compras_financeiro').doc(doc.id).update(upd);
       return;
     }
+    // Antes de criar: o mesmo pagamento pode já existir com OUTRO código. Pedido dividido entre fornecedores cria o
+    // lançamento da parte como "<código>-F2"; se depois a NF dessa parte entra como complementar ("<código>-NF2"),
+    // o código muda e o sistema criava um segundo lançamento igual. Se já há um lançamento "-F<n>" do mesmo pedido,
+    // mesmo fornecedor e mesmo valor, e o novo é "-NF<n>", é o mesmo pagamento: não cria outro.
+    if (pedidoId && /-NF\d+$/.test(pedidoRef)) {
+      const mesmoPedido = await db.collection('compras_financeiro').where('pedidoId', '==', pedidoId).get();
+      const igual = mesmoPedido.docs.find(d => {
+        const x = d.data();
+        return /-F\d+$/.test(String(x.pedidoRef || '')) && Math.abs((Number(x.valor) || 0) - Number(valor)) < 0.005
+          && ((fornecedorId && x.fornecedorId === fornecedorId) || String(x.fornecedor || '').trim().toLowerCase() === String(fornecedor || '').trim().toLowerCase());
+      });
+      if (igual) {
+        const upd = {};
+        if (vencimentoStr && vencimentoStr !== igual.data().vencimentoStr) upd.vencimentoStr = vencimentoStr;
+        if (Object.keys(upd).length) await db.collection('compras_financeiro').doc(igual.id).update(upd);
+        return;
+      }
+    }
     const ref = new Date(dataRef || Date.now());
     await db.collection('compras_financeiro').add({
       fornecedor: fornecedor || '', fornecedorId: fornecedorId || '',
