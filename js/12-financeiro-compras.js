@@ -1499,6 +1499,14 @@ function _pagValorOrdenacao(d, col) {
   }
 }
 
+// Dia do pedido em milissegundos (o mesmo mostrado na coluna Mês/Ano): data do código OB-…-AAAAMMDD-…,
+// senão a data da compra do lançamento; 0 se não houver.
+function _pagDiaPedidoMs(d) {
+  const m = /-(20\d{2})(\d{2})(\d{2})-\d+/.exec(String(d.pedidoRef || ''));
+  if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return new Date(+m[1], +m[2] - 1, +m[3]).getTime();
+  return _finDataMs(d) || 0;
+}
+
 function _pagOrdenarLista(lista) {
   if (!pagSortCol) return lista;
   const dir = pagSortDir === 'asc' ? 1 : -1;
@@ -1509,8 +1517,11 @@ function _pagOrdenarLista(lista) {
     if (va == null && vb == null) return 0;
     if (va == null) return 1;
     if (vb == null) return -1;
-    if (typeof va === 'string') return va.localeCompare(vb, 'pt-BR') * dir;
-    return (va - vb) * dir;
+    let r = typeof va === 'string' ? va.localeCompare(vb, 'pt-BR') : (va - vb);
+    // Mês/Ano: dentro do mesmo mês, desempata pelo dia do pedido que aparece na célula (antes ficava na ordem
+    // anterior da lista, então só o mês era ordenado e os dias ficavam embaralhados).
+    if (r === 0 && pagSortCol === 'mesAno') r = _pagDiaPedidoMs(a) - _pagDiaPedidoMs(b);
+    return r * dir;
   });
 }
 
