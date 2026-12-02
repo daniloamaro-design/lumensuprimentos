@@ -216,8 +216,12 @@ function _finCompletarVencimentos(lista) {
     if (str && str !== '—') return;
     const dias = prazoDe(d);
     if (dias == null) return;
-    let base = parseFloat(d.dataCompraSerial) || 0;
-    if (base > 1e6) base = base / 86400000 + 25569;            // veio em milissegundos
+    // Base = dia do PEDIDO (data embutida no código OB-...-AAAAMMDD-NNN), igual à planilha de Solicitar Pagamento.
+    // A "data da compra" gravada no lançamento é o dia em que a NF foi lançada, que pode ser semanas depois do pedido.
+    let base = 0;
+    const mp = /-(20\d{2})(\d{2})(\d{2})-\d+/.exec(String(d.pedidoRef || ''));
+    if (mp && +mp[2] >= 1 && +mp[2] <= 12 && +mp[3] >= 1 && +mp[3] <= 31) base = serialDeData(+mp[1], +mp[2], +mp[3]);
+    if (!base) { const ms = _finDataMs(d); if (ms > 0) { const t = new Date(ms); base = serialDeData(t.getFullYear(), t.getMonth() + 1, t.getDate()); } }
     if (!base) { const c = d.createdAt && d.createdAt.toDate ? d.createdAt.toDate() : (d.createdAt ? new Date(d.createdAt) : null); if (c && !isNaN(c)) base = c.getTime() / 86400000 + 25569; }
     if (!base) return;
     d.vencimentoSerial = Math.floor(base) + dias;
@@ -2024,7 +2028,7 @@ function _caMontarLinhas(dados, mapaDocs){
   dados.forEach(d => {
     const dtComp = dia(_finDataMs(d)) || dia(new Date(d.createdAt || '').getTime()) || dia(Date.now());
     const dtVenc = vencDe(d) || new Date(dtComp.getTime() + 7 * 86400000);
-    const valor  = -Math.abs(parseFloat(d.valor) || 0);                 // saída = negativo
+    const valor  = -Math.abs(Math.round((parseFloat(d.valor) || 0) * 100) / 100);   // saída = negativo (2 casas)
     const forn   = String(d.fornecedor||'').trim();
     const dest   = String(d.destinatario||'').trim();
     const ref    = String(d.pedidoRef || '').trim();

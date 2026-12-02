@@ -206,9 +206,30 @@ async function _spgCarregarNF(lista, cfg) {
     const mapa = {}, lote = 100;
     for (let i = 0; i < ids.length; i += lote) {
       const snap = await db.collection('orders').where(firebase.firestore.FieldPath.documentId(), 'in', ids.slice(i, i + lote)).get();
-      snap.docs.forEach(d => { const o = d.data(); mapa[d.id] = { url: o.nfFileURL || '', nome: o.nfFileName || '', valor: Number(o.nfValor) || 0, numero: o.nfNumero || '', cancelado: o.status === 'cancelado' }; });
+      snap.docs.forEach(d => { mapa[d.id] = d.data(); });
     }
-    lista.forEach(l => { const m = mapa[l.pedidoId]; if (m) { l._nfUrl = m.url; l._nfName = m.nome; l._nfValor = m.valor; l._nfNumero = m.numero; l._temNF = !!m.url; l._pedidoCancelado = m.cancelado; } });
+    const cent = v => Math.round((Number(v) || 0) * 100) / 100;
+    lista.forEach(l => {
+      const o = mapa[l.pedidoId]; if (!o) return;
+      l._pedidoCancelado = o.status === 'cancelado';
+      // Pedido dividido entre fornecedores: a NF é da parte (pedidoRef) do lançamento, não do pedido todo.
+      const dv = o.divisaoFornecedores, ref = String(l.pedidoRef || '');
+      const partes = dv && dv.etapa === 'final' && Array.isArray(dv.partes) ? dv.partes : [];
+      let src = o;
+      if (partes.length > 1) {
+        const i = partes.findIndex(p => p.pedidoRef && (ref === p.pedidoRef || ref.startsWith(p.pedidoRef + '-NF')));
+        if (i >= 0) src = partes[i].anexos || (i === 0 ? o : {});
+      }
+      const extras = Array.isArray(src.nfExtras) ? src.nfExtras : [];
+      const mNF = /-NF(\d+)$/.exec(ref);
+      if (mNF) {                       // lançamento de NF complementar: usa os dados dessa NF
+        const ex = extras[+mNF[1] - 2];
+        if (ex) { l._nfUrl = ex.fileUrl || ''; l._nfName = ex.fileName || ''; l._nfValor = cent(ex.valor); l._nfNumero = ex.numero || ''; l._temNF = !!l._nfUrl; }
+      } else {                         // NF principal: nfValor guarda principal + complementares somados
+        const somaEx = extras.reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
+        l._nfUrl = src.nfFileURL || ''; l._nfName = src.nfFileName || ''; l._nfValor = cent((Number(src.nfValor) || 0) - somaEx); l._nfNumero = src.nfNumero || ''; l._temNF = !!l._nfUrl;
+      }
+    });
   } catch (e) { console.error('_spgCarregarNF', e); }
 }
 window.loadSupSolPagamento = () => spgCarregar('sup');
@@ -501,6 +522,16 @@ function _spgDataDoCodigo(ref) {
   return d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? d : null;
 }
 
+// Prazo (em dias) do cadastro do fornecedor do lançamento; null se o fornecedor não tem prazo.
+function _spgPrazoDias(l) {
+  const sups = (typeof suppliersCache !== 'undefined' && Array.isArray(suppliersCache)) ? suppliersCache : [];
+  let f = l.fornecedorId ? sups.find(x => x.id === l.fornecedorId) : null;
+  if (!f && typeof _finNomeResolvido === 'function') { const n = _finNomeResolvido(l.fornecedor); f = sups.find(x => _finNomeResolvido(x.nome) === n); }
+  if (!f) f = sups.find(x => String(x.nome || '').trim().toLowerCase() === String(l.fornecedor || '').trim().toLowerCase());
+  if (!f || f.prazo == null || f.prazo === '') return null;
+  return f.prazo === 'a_vista' ? 0 : (parseInt(f.prazo) || 0);
+}
+
 async function spgExportar(k) {
   const c = _SPG[k], st = _spgEstado[k];
   const sel = st.lista.filter(l => st.sel.has(l.id));
@@ -515,6 +546,7 @@ async function spgExportar(k) {
   };
   const header = ['Data de Competência', 'Data de Vencimento', 'Data de Pagamento', 'Valor', 'Categoria', 'Descrição', 'Cliente/Fornecedor', 'CNPJ/CPF Cliente/Fornecedor', 'Centro de Custo', 'Observações'];
   const linhas = [header];
+  const semVenc = [], semPrazo = [];
   sel.forEach(l => {
     const cel = c.linha(l);
     // Data do pedido: 1º a data que está no próprio código (OB-...-AAAAMMDD-NNN); depois a data de compra do lançamento;
@@ -522,16 +554,35 @@ async function spgExportar(k) {
     const dtComp = _spgDataDoCodigo(l.pedidoRef)
       || (typeof _finDataMs === 'function' && _finDataMs(l) > 0 ? (t => new Date(t.getFullYear(), t.getMonth(), t.getDate()))(new Date(_finDataMs(l))) : null)
       || iso(l.createdAt && l.createdAt.toDate ? l.createdAt.toDate().toISOString() : l.createdAt) || new Date();
-    const dtVenc = iso(l.vencimentoStr) || new Date(dtComp.getTime() + 7 * 86400000);
+    // Vencimento: o do lançamento; sem ele, data do pedido + prazo do cadastro do fornecedor; só sem prazo nenhum
+    // cai nos 7 dias (e o pedido entra no aviso antes de baixar). Antes inventava sempre +7 dias.
+    let dtVenc = iso(l.vencimentoStr);
+    if (!dtVenc) {
+      const dias = _spgPrazoDias(l);
+      if (dias != null) { dtVenc = new Date(dtComp.getTime() + dias * 86400000); semVenc.push(`${l.pedidoRef || ''} (${l.fornecedor || ''}) → vence em ${dias} dia(s), pelo prazo do cadastro`); }
+      else { dtVenc = new Date(dtComp.getTime() + 7 * 86400000); semPrazo.push(`${l.pedidoRef || ''} (${l.fornecedor || ''})`); }
+    }
     // Suprimentos: mesmo padrão da planilha antiga → "FORNECEDOR - Casa - Classificação - Pedido dia dd/mm/aaaa"
     const dd = String(dtComp.getDate()).padStart(2, '0'), mm = String(dtComp.getMonth() + 1).padStart(2, '0');
     const desc = k === 'pas' ? `Passagem ${cel[0]} — ${cel[1]} (${cel[2]})`
       : [l.fornecedor, l.destinatario, l.classificacao].map(v => String(v || '').trim()).filter(Boolean)
           .concat(`Pedido dia ${dd}/${mm}/${dtComp.getFullYear()}`).join(' - ');
-    linhas.push([dtComp, dtVenc, '', -Math.abs(Number(l.valor) || 0), c.fixos ? c.fixos.categoriaConta : (l.categoriaConta || ''), desc,
+    linhas.push([dtComp, dtVenc, '', -Math.abs(Math.round((Number(l.valor) || 0) * 100) / 100), c.fixos ? c.fixos.categoriaConta : (l.categoriaConta || ''), desc,
       l.fornecedor || '', _caDocPorNome(mapaDocs, l.fornecedor), c.fixos ? c.fixos.centroCustoNome : (l.centroCustoNome || ''), l.obs || '']);
   });
   if (!_caConferirDocs(linhas)) return;
+  // Avisos antes de baixar: NF com valor diferente do lançamento e vencimentos que não vieram do lançamento
+  const divergentes = sel.filter(l => l._temNF && l._nfValor > 0 && Math.abs(l._nfValor - (Number(l.valor) || 0)) >= 0.01)
+    .map(l => `${l.pedidoRef || ''} (${l.fornecedor || ''}): NF ${frtBRL(l._nfValor)} ≠ lançamento ${frtBRL(l.valor)}`);
+  if (divergentes.length || semPrazo.length || semVenc.length) {
+    const lim = a => a.slice(0, 12).map(x => '• ' + x).join('\n') + (a.length > 12 ? `\n… e mais ${a.length - 12}` : '');
+    let msg = 'Confira antes de enviar ao financeiro:\n';
+    if (divergentes.length) msg += `\n⚠️ ${divergentes.length} com valor da NF diferente do exportado:\n${lim(divergentes)}\n`;
+    if (semPrazo.length) msg += `\n⚠️ ${semPrazo.length} sem vencimento e sem prazo no cadastro do fornecedor (saiu data do pedido + 7 dias — corrija o prazo em Fornecedores):\n${lim(semPrazo)}\n`;
+    if (semVenc.length) msg += `\nℹ️ ${semVenc.length} sem vencimento lançado (calculado pelo prazo do fornecedor):\n${lim(semVenc)}\n`;
+    msg += '\n\nBaixar a planilha mesmo assim?';
+    if (!confirm(msg)) return;
+  }
   const ws = XLSX.utils.aoa_to_sheet(linhas, { cellDates: true });
   for (let r = 1; r < linhas.length; r++) {
     ['A', 'B'].forEach(col => { const cc = ws[col + (r + 1)]; if (cc && cc.v instanceof Date) { cc.t = 'd'; cc.z = 'dd/mm/yyyy'; } });
