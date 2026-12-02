@@ -774,7 +774,7 @@ async function opcGerenteDecisao(cotId, valor) {
                 if (prazoNum > 0) {
                   const venc = new Date();
                   venc.setDate(venc.getDate() + prazoNum);
-                  boletoVencimento = venc.toISOString().slice(0, 10);
+                  boletoVencimento = venc.getFullYear() + '-' + String(venc.getMonth() + 1).padStart(2, '0') + '-' + String(venc.getDate()).padStart(2, '0');   // data local (toISOString usa UTC e adiantava 1 dia à noite)
                 }
               }
             }

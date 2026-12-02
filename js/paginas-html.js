@@ -2202,6 +2202,10 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
       </div>
     </div>
 
+    <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+      <button class="btn btn-outline btn-sm" onclick="rvAbrir()" title="Mostra os lançamentos em aberto cujo vencimento não bate com o prazo atual do fornecedor e permite corrigir">🔁 Recalcular vencimentos pelo prazo do fornecedor</button>
+    </div>
+
     <!-- Filtros rápidos -->
     <div class="card" style="margin-bottom:16px;">
       <div class="card-body">

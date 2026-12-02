@@ -328,7 +328,7 @@ async function apfAprovarEliberar() {
         let sup = (window.suppliersCache || []).find(s => s.id === cot.fornecedorId);
         if (!sup && cot.fornecedorId) { const ss = await db.collection('suppliers').doc(cot.fornecedorId).get(); if (ss.exists) sup = { id: cot.fornecedorId, ...ss.data() }; }
         const dias = sup ? (sup.prazo === 'a_vista' ? 0 : parseInt(sup.prazo) || 0) : 0;
-        if (dias > 0) { const d = new Date(); d.setDate(d.getDate() + dias); venc = d.toISOString().slice(0, 10); }
+        if (dias > 0) { const d = new Date(); d.setDate(d.getDate() + dias); venc = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }   // data local (toISOString usa UTC e adiantava 1 dia à noite)
       } catch (e) { console.warn('prazo', e); }
 
       // cotação aprovada: valor = só a parte escolhida (guarda o total original na obs)

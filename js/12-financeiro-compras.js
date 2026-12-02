@@ -207,6 +207,7 @@ function _finCompletarVencimentos(lista) {
     return parseInt(d.diasPrazo) || null;
   };
   lista.forEach(d => {
+    d._vencOrig = d.vencimentoStr || ''; d._vencSerOrig = d.vencimentoSerial || null;   // valores gravados, antes do cálculo em memória
     if (d.vencimentoSerial) return;
     const str = String(d.vencimentoStr || '').trim();
     let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
