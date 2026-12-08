@@ -854,6 +854,7 @@ const MESES_PT = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO',
 // principal (salvar o pedido/passagem/frete) não pode travar por isso.
 async function _syncFinanceiroLancar({ pedidoRef, pedidoId, fornecedor, fornecedorId, classificacao, destinatario, valor, pago, valorPago, modulo, dataRef, vencimentoStr, obs }) {
   if (!pedidoRef || !(Number(valor) > 0)) return;
+  valor = Math.round(Number(valor) * 100) / 100;   // centavos exatos (evita 399,80000000000007)
   try {
     const existSnap = await db.collection('compras_financeiro').where('pedidoRef','==',pedidoRef).limit(1).get();
     if (!existSnap.empty) {
@@ -913,6 +914,8 @@ async function _syncFinanceiroLancar({ pedidoRef, pedidoId, fornecedor, forneced
     });
   } catch (e) {
     console.warn('_syncFinanceiroLancar falhou (não bloqueia o fluxo principal):', pedidoRef, e);
+    // Antes a falha ficava só no console e o pedido simplesmente não aparecia em Solicitar Pagamento/Financeiro.
+    if (typeof showToast === 'function') showToast('⚠️ O lançamento no Financeiro NÃO foi criado/atualizado (' + pedidoRef + '): ' + ((e && e.message) || e));
   }
 }
 window._syncFinanceiroLancar = _syncFinanceiroLancar;
@@ -944,8 +947,14 @@ async function _syncFinanceiroParaOrigem(reg, pago, valorPago) {
         if (f) { f.statusPag = pago === 'Sim' ? 'pago' : 'pendente'; f.valorPago = novoValorPago; }
       }
     } else if (reg.modulo === 'seguranca') {
+      // Com vários fornecedores (um lançamento por fornecedor), só conclui quando TODOS estiverem pagos.
+      let todosPagos = pago === 'Sim';
+      if (todosPagos) {
+        const irmaos = await db.collection('compras_financeiro').where('pedidoId', '==', reg.pedidoId).get();
+        todosPagos = irmaos.docs.every(d => d.id === reg.id || d.data().pago === 'Sim');
+      }
       await db.collection('seguranca_solicitacoes').doc(reg.pedidoId).update({
-        status: pago === 'Sim' ? 'concluido' : 'contratado',
+        status: todosPagos ? 'concluido' : 'contratado',
       });
     }
   } catch (e) {
@@ -979,6 +988,9 @@ async function _syncValorParaOrigem(reg, novoValor) {
         if (p) p.valorFinal = novoValor;
       }
     } else if (modulo === 'seguranca') {
+      // Com vários fornecedores, o valor da solicitação é a soma dos lançamentos (este com o valor novo).
+      const irmaosV = await db.collection('compras_financeiro').where('pedidoId', '==', reg.pedidoId).get();
+      if (irmaosV.size > 1) novoValor = irmaosV.docs.reduce((a, d) => a + (d.id === reg.id ? Number(novoValor) : (Number(d.data().valor) || 0)), 0);
       await db.collection('seguranca_solicitacoes').doc(reg.pedidoId).update({ valor: novoValor });
       if (typeof _segCache !== 'undefined') {
         const s = _segCache.find(x => x.id === reg.pedidoId);

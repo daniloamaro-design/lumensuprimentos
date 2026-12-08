@@ -129,6 +129,18 @@ function _finClassNorm(s) {
   return /^divers[oa]s?$/.test(n) ? 'diversos' : n;
 }
 
+// Dias de atraso de um lançamento, pela DATA do vencimento (texto ISO; senão o serial) contra o dia LOCAL de hoje.
+// >0 atrasado · 0 vence hoje · <0 ainda no prazo · null sem vencimento. Antes comparava o serial inteiro com a hora
+// corrente em UTC: às vezes marcava vencido antes da hora e linhas com o mesmo vencimento ficavam com cores diferentes.
+function _finHojeSerial() { const n = new Date(); return Math.floor(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) / 86400000) + 25569; }
+function _finDiasAtraso(d) {
+  let ser = null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d.vencimentoStr || ''));
+  if (m) ser = Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) + 25569;
+  else if (d.vencimentoSerial) ser = Math.floor(Number(d.vencimentoSerial));
+  return ser == null ? null : _finHojeSerial() - ser;
+}
+
 // ── Inicializa a página ────────────────────────────────────
 async function initFinanceiroCompras() {
   finSetTab('painel', document.getElementById('fin-tab-painel'));
@@ -297,7 +309,7 @@ function finPopularFiltrosDinamicos() {
     selF.innerHTML = '<option value="">Todos</option>' + forns.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('');
     if (atual && forns.includes(atual)) selF.value = atual;
   }
-  if (selC) { selC.innerHTML = '<option value="">Todas</option>' + casas.map(c => `<option>${c}</option>`).join(''); }
+  if (selC) { const atualC = selC.value; selC.innerHTML = '<option value="">Todas</option>' + casas.map(c => `<option>${c}</option>`).join(''); if (atualC && casas.includes(atualC)) selC.value = atualC; }
   if (selNFc) { selNFc.innerHTML = '<option value="">Todas</option>' + casas.map(c => `<option>${c}</option>`).join(''); }
 
   // Ano e Classificação saíam de listas fixas (2024–2026 / 6 classes) que não
@@ -441,7 +453,7 @@ function finRenderizarTabela(dados) {
     const badgeSP = d.lancadoSP === 'Sim'
       ? '<span class="fin-badge-pago">✅</span>'
       : '<span style="color:var(--text-muted);font-size:11px;">—</span>';
-    const rowBg = !isPago && d.vencimentoSerial && d.vencimentoSerial < (Date.now()/86400000 + 25569) ? 'background:rgba(198,40,40,0.07);' : '';
+    const rowBg = !isPago && (_finDiasAtraso(d) != null) && _finDiasAtraso(d) >= 0 ? 'background:rgba(198,40,40,0.07);' : '';
     return `<tr style="${rowBg}">
       <td style="font-weight:700;">${d.fornecedor||'—'} <button onclick="finVerOrigem('${d.id}')" title="Ver detalhes do pedido" style="background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;font-size:13px;padding:2px 6px;vertical-align:middle;color:#fff;">👁️ Ver</button> <button onclick="finAbrirEdicaoLancamento('${d.id}')" title="Editar lançamento" style="background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;font-size:13px;padding:2px 6px;vertical-align:middle;color:#fff;">✏️ Editar</button></td>
       <td><span class="block-badge">${d.classificacao||'—'}</span></td>
@@ -1416,7 +1428,7 @@ function pagAtualizarResumo() {
   const base = _pagBaseFiltrada();
 
   const pendentes = base.filter(d => !FIN_PAGO(d.pago));
-  const vencidos  = pendentes.filter(d => d.vencimentoSerial && d.vencimentoSerial < hoje);
+  const vencidos  = pendentes.filter(d => { const a = _finDiasAtraso(d); return a != null && a >= 0; });
   const pagosMes  = base.filter(d => FIN_PAGO(d.pago) &&
     _finMes(d) === mesAtual && parseInt(_finAno(d)) === anoAtual);
 
@@ -1434,7 +1446,7 @@ function pagAtualizarResumo() {
 
   // Próximo vencimento
   const proximos = pendentes
-    .filter(d => d.vencimentoSerial && d.vencimentoSerial >= hoje)
+    .filter(d => { const a = _finDiasAtraso(d); return a != null && a < 0; })
     .sort((a,b) => a.vencimentoSerial - b.vencimentoSerial);
   if (proximos.length > 0) {
     const prox = proximos[0];
@@ -1552,15 +1564,16 @@ function pagRenderizarTabela() {
   const pagObjTab = paginar(listaOrdenada, pagTabPage);
   tb.innerHTML = pagObjTab.itens.map(d => {
     const isPago    = FIN_PAGO(d.pago);
-    const isVencido = !isPago && d.vencimentoSerial && d.vencimentoSerial < hoje;
-    const diasVenc  = isVencido ? Math.floor(hoje - d.vencimentoSerial) : null;
+    const _atraso   = isPago ? null : _finDiasAtraso(d);
+    const isVencido = _atraso != null && _atraso >= 0;
+    const diasVenc  = isVencido ? _atraso : null;
     const checked   = pagSelecionados.has(d.id) ? 'checked' : '';
 
     const rowBg = isPago    ? '' :
                   isVencido ? 'background:rgba(198,40,40,0.08);' : '';
 
     const vencLabel = d.vencimentoStr
-      ? `${vencBR(d.vencimentoStr)}${d._vencEstimado ? '<br><span style="color:var(--text-muted);font-size:10px;" title="Sem vencimento lançado: data da compra + prazo do cadastro do fornecedor">estimado (prazo do fornecedor)</span>' : ''}${isVencido ? `<br><span style="color:var(--danger);font-size:10px;font-weight:700;">⚠️ ${diasVenc}d atrasado</span>` : ''}`
+      ? `${vencBR(d.vencimentoStr)}${d._vencEstimado ? '<br><span style="color:var(--text-muted);font-size:10px;" title="Sem vencimento lançado: data da compra + prazo do cadastro do fornecedor">estimado (prazo do fornecedor)</span>' : ''}${isVencido ? `<br><span style="color:var(--danger);font-size:10px;font-weight:700;">⚠️ ${diasVenc === 0 ? 'vence hoje' : diasVenc + 'd atrasado'}</span>` : ''}`
       : '—';
 
     const valorPagoParcial = Number(d.valorPago) || 0;
@@ -1681,7 +1694,9 @@ async function finVerOrigem(id) {
             + linha('Quantidade de pessoas', frtEsc(s.qtdPessoas || '—'))
             + linha('Local', frtEsc(s.local || '—'))
             + linha('Endereço', frtEsc(s.endereco || '—'))
-            + (s.obs ? linha('Observações', frtEsc(s.obs)) : '');
+            + (s.obs ? linha('Observações', frtEsc(s.obs)) : '')
+            + ((s.turnos && s.turnos.length && typeof segResumoTurnos === 'function') ? linha('Escala', segResumoTurnos(s.turnos).map(frtEsc).join('<br>')) : '')
+            + ((s.partesFornecedor && s.partesFornecedor.length > 1) ? linha('Fornecedores', s.partesFornecedor.map(p => frtEsc(p.fornecedorNome) + ' — ' + frtBRL(p.valor)).join('<br>')) : '');
     } else {
       html += linha('Módulo', frtEsc(reg.modulo));
     }
@@ -2226,3 +2241,31 @@ window.finSaldoSetTab = finSaldoSetTab;
 // ─────────────────────────────────────────────
 
 
+
+// ── Atualização automática ao voltar para a aba do navegador ───────────────────────────
+// Antes só atualizava ao trocar de página ou apertar F5: quem marcava algo em outro módulo/aba voltava e via a
+// tela velha. Agora, ao voltar o foco para a janela (e no máximo a cada 20 s), recarrega a página ATIVA de
+// Financeiro ou Solicitar Pagamento. Não usa varredura contínua (isso estourou o limite do banco antes).
+(function () {
+  let ultimo = Date.now(), rodando = false;
+  async function atualizarAtiva() {
+    if (document.hidden || rodando || Date.now() - ultimo < 20000) return;
+    if (document.querySelector('.modal-overlay:not(.hidden)')) return;            // não mexe com um modal aberto
+    if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;   // nem enquanto digita
+    const ativa = id => { const e = document.getElementById('page-' + id); return !!(e && e.classList.contains('active')); };
+    rodando = true;
+    try {
+      if (ativa('financeiro-compras')) {
+        await finCarregarDados();
+        if (typeof finCarregarNFs === 'function') await finCarregarNFs();
+      } else if (typeof spgCarregar === 'function' && typeof _spgEstado !== 'undefined') {
+        for (const [pg, k] of [['sup-sol-pagamento', 'sup'], ['pas-sol-pagamento', 'pas'], ['var-sol-pagamento', 'var']]) {
+          if (ativa(pg) && !(_spgEstado[k] && _spgEstado[k].sel && _spgEstado[k].sel.size)) await spgCarregar(k);   // não limpa seleção em andamento
+        }
+      }
+    } catch (e) { console.warn('atualização automática:', e); }
+    ultimo = Date.now(); rodando = false;
+  }
+  document.addEventListener('visibilitychange', atualizarAtiva);
+  window.addEventListener('focus', atualizarAtiva);
+})();

@@ -3319,6 +3319,12 @@
             <option value="nao">Não</option>
           </select>
         </div>
+        <div>
+          <label class="form-label">Postos e turnos (opcional)</label>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;">Use quando a escala muda por dia ou por posto (ex.: quinta 1 armado + 1 moto; sábado 3 armados + 1 moto + 1 apoio). Cada turno pode ter horário e observação próprios e, na contratação, o seu fornecedor e valor.</div>
+          <div id="seg-c-turnos"></div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="segAddTurno()">+ Adicionar turno</button>
+        </div>
         <div><label class="form-label">Observações</label><textarea class="form-input" rows="3" id="seg-c-obs" placeholder="Informações adicionais úteis pra segurança do evento"></textarea></div>
         <div style="text-align:right;"><button class="btn btn-primary" id="btn-seg-salvar-criar" onclick="segSalvarCriacao()">Enviar Solicitação</button></div>
       </div>
@@ -3327,15 +3333,18 @@
 
   <!-- MODAL: Contratar segurança (Segurança) -->
   <div class="modal-overlay hidden" id="modal-seg-contratar">
-    <div class="modal" style="max-width:440px;width:100%;">
+    <div class="modal" style="max-width:620px;width:100%;">
       <div class="modal-header">
         <div class="modal-title">🛡️ Contratar Segurança</div>
         <button class="modal-close" onclick="segFecharContratar()">×</button>
       </div>
       <div class="modal-body" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
         <div style="font-weight:600;font-size:13px;color:var(--text-muted);" id="seg-contratar-label"></div>
-        <div><label class="form-label">Fornecedor (tipo Segurança)</label><select class="form-select" id="seg-contratar-fornecedor"></select></div>
-        <div><label class="form-label">Valor (R$)</label><input class="form-input" type="number" step="0.01" min="0" id="seg-contratar-valor"></div>
+        <div id="seg-contratar-simples" style="display:flex;flex-direction:column;gap:14px;">
+          <div><label class="form-label">Fornecedor (tipo Segurança)</label><select class="form-select" id="seg-contratar-fornecedor"></select></div>
+          <div><label class="form-label">Valor (R$)</label><input class="form-input" type="number" step="0.01" min="0" id="seg-contratar-valor"></div>
+        </div>
+        <div id="seg-contratar-turnos" style="display:none;"></div>
         <div style="font-size:12px;color:var(--text-muted);">O pagamento em si é confirmado no módulo Financeiro (Categoria: Segurança), não aqui.</div>
         <div style="text-align:right;"><button class="btn btn-primary" id="btn-seg-salvar-contratacao" onclick="segSalvarContratacao()">Salvar</button></div>
       </div>
@@ -3891,16 +3900,16 @@
 <script src="js/03-navegacao.js?v=2"></script>
 <script src="js/04-percapita.js?v=28"></script>
 <script src="js/05-cadastros.js?v=3"></script>
-<script src="js/06-pedidos.js?v=40"></script>
+<script src="js/06-pedidos.js?v=41"></script>
 <script src="js/07-estoque-ia-form.js?v=11"></script>
 <script src="js/08-orcamento-casas.js?v=16"></script>
 <script src="js/09-indicadores-transf.js?v=8"></script>
 <script src="js/10-produtos-orcamento.js?v=17"></script>
 <script src="js/11-fornecedores-pendentes.js?v=17"></script>
-<script src="js/12-financeiro-compras.js?v=39"></script>
+<script src="js/12-financeiro-compras.js?v=41"></script>
 <script src="js/13-ia-avancada.js?v=2"></script>
 <script src="js/14-gestao.js?v=5"></script>
-<script src="js/15-fornecedores-metas.js?v=17"></script>
+<script src="js/15-fornecedores-metas.js?v=19"></script>
 <script src="js/16-chat-ia.js?v=2"></script>
 <script src="js/17-metas-wrappers.js?v=2"></script>
 <script src="js/cidades-brasil.js?v=1"></script>
@@ -3995,7 +4004,7 @@
 <script src="js/22-coord-dashboard.js?v=17"></script>
 <script src="js/23-importar-precos-nf.js?v=1"></script>
 <script src="js/24-guia-atualizacoes.js?v=1"></script>
-<script src="js/25-seguranca.js?v=7"></script>
+<script src="js/25-seguranca.js?v=8"></script>
 <script src="js/26-cotacao-matriz.js?v=6"></script>
 <script src="js/27-aprovacao-por-produto.js?v=11"></script>
 <script src="js/28-solicitar-pagamento.js?v=17"></script>

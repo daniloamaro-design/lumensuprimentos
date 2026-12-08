@@ -147,6 +147,58 @@ function segNovaSolicitacao() {
 }
 window.segNovaSolicitacao = segNovaSolicitacao;
 
+// ── Postos e turnos (escala por dia/posto, cada um com horário, observação e, na contratação, fornecedor e valor) ──
+let _segTurnos = [];          // {id, data, tipo, qtd, inicio, fim, obs}
+let _segTurnoSeq = 0;
+const _segEsc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const _segTiposPosto = ['Armado', 'Moto', 'Apoio', 'Outro'];
+
+function segRenderTurnos() {
+  const el = document.getElementById('seg-c-turnos');
+  if (!el) return;
+  el.innerHTML = _segTurnos.map((t, i) => `
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <b style="font-size:12.5px;">Turno ${i + 1}</b>
+        <button type="button" class="btn btn-outline btn-sm" onclick="segRemTurno(${t.id})">✕ Remover</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 90px;gap:8px;margin-bottom:8px;">
+        <div><label class="form-label">Data *</label><input type="date" class="form-input" value="${_segEsc(t.data)}" oninput="segUpdTurno(${t.id},'data',this.value)"></div>
+        <div><label class="form-label">Posto *</label><select class="form-select" onchange="segUpdTurno(${t.id},'tipo',this.value)">${_segTiposPosto.map(p => `<option ${p === t.tipo ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div><label class="form-label">Qtd. *</label><input type="number" min="1" class="form-input" value="${_segEsc(t.qtd)}" oninput="segUpdTurno(${t.id},'qtd',this.value)"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+        <div><label class="form-label">Horário início</label><input type="time" class="form-input" value="${_segEsc(t.inicio)}" oninput="segUpdTurno(${t.id},'inicio',this.value)"></div>
+        <div><label class="form-label">Horário fim</label><input type="time" class="form-input" value="${_segEsc(t.fim)}" oninput="segUpdTurno(${t.id},'fim',this.value)"></div>
+      </div>
+      <div><label class="form-label">Observação do turno</label><input class="form-input" placeholder="Ex.: apoio na entrada, moto na ronda…" value="${_segEsc(t.obs)}" oninput="segUpdTurno(${t.id},'obs',this.value)"></div>
+    </div>`).join('');
+}
+function segAddTurno() {
+  const ult = _segTurnos[_segTurnos.length - 1];
+  _segTurnos.push({ id: ++_segTurnoSeq, data: ult ? ult.data : (document.getElementById('seg-c-data')?.value || ''), tipo: 'Armado', qtd: 1, inicio: ult ? ult.inicio : '', fim: ult ? ult.fim : '', obs: '' });
+  segRenderTurnos();
+}
+function segRemTurno(id) { _segTurnos = _segTurnos.filter(t => t.id !== id); segRenderTurnos(); }
+function segUpdTurno(id, campo, v) { const t = _segTurnos.find(x => x.id === id); if (t) t[campo] = v; }
+window.segRenderTurnos = segRenderTurnos; window.segAddTurno = segAddTurno; window.segRemTurno = segRemTurno; window.segUpdTurno = segUpdTurno;
+
+// Resumo legível: agrupa por data + horário → "Qui 03/12 · 18:30–22:30: 1 Armado + 1 Moto"
+function segResumoTurnos(turnos) {
+  const grupos = {};
+  (turnos || []).forEach(t => {
+    const k = `${t.data || ''}|${t.inicio || ''}|${t.fim || ''}`;
+    (grupos[k] = grupos[k] || { data: t.data, inicio: t.inicio, fim: t.fim, itens: [] }).itens.push(t);
+  });
+  return Object.values(grupos).sort((a, b) => String(a.data).localeCompare(String(b.data)) || String(a.inicio).localeCompare(String(b.inicio))).map(g => {
+    const d = g.data ? new Date(g.data + 'T00:00:00') : null;
+    const dia = d ? d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '') : '—';
+    const hor = g.inicio ? ` · ${g.inicio}${g.fim ? '–' + g.fim : ''}` : '';
+    return `${dia}${hor}: ` + g.itens.map(t => `${t.qtd} ${t.tipo}${t.obs ? ' (' + t.obs + ')' : ''}`).join(' + ');
+  });
+}
+window.segResumoTurnos = segResumoTurnos;
+
 // ── Admin: lista de solicitações ───────────────────────────────────────────
 let _segCache = [];
 let segPage = 1;
@@ -219,7 +271,7 @@ async function segCarregarLista() {
         <td style="white-space:nowrap;">${s.solicitanteContato || '—'}</td>
         <td>${s.grupo || '—'}</td>
         <td>${s.servico || '—'}</td>
-        <td>${s.obs || '—'}</td>
+        <td>${s.obs || '—'}${(s.turnos && s.turnos.length) ? `<div style="margin-top:6px;font-size:11.5px;line-height:1.5;"><b>Escala:</b><br>${segResumoTurnos(s.turnos).map(_segEsc).join('<br>')}</div>` : ''}</td>
         <td style="white-space:nowrap;color:${st.cor};font-weight:600;">${st.label}</td>
         <td>${s.fornecedorNome || '—'}</td>
         <td style="white-space:nowrap;">${s.fornecedorNome ? fmt(s.valor) : '—'}</td>
@@ -272,6 +324,7 @@ window.segCancelar = segCancelar;
 // ── Admin: criar solicitação direto no sistema (sem passar pelo link de convidado) ──
 async function segAbrirCriar() {
   segLimparFormulario('seg-c-');
+  _segTurnos = []; segRenderTurnos();
   document.getElementById('modal-seg-criar').classList.remove('hidden');
   // CASAS só está garantidamente completa depois de loadDynamicData() —
   // sem esperar por ela aqui, o select podia abrir com a lista pela metade
@@ -291,6 +344,8 @@ window.segFecharCriar = segFecharCriar;
 async function segSalvarCriacao() {
   const dados = segLerFormulario('seg-c-');
   if (dados.erro) { showToast(dados.erro); return; }
+  if (_segTurnos.some(t => !t.data || !t.tipo || !(parseInt(t.qtd) >= 1))) { showToast('Em cada turno, preencha data, posto e quantidade (ou remova o turno).'); return; }
+  const turnos = _segTurnos.map(t => ({ data: t.data, tipo: t.tipo, qtd: parseInt(t.qtd), inicio: t.inicio || '', fim: t.fim || '', obs: (t.obs || '').trim() }));
 
   setBtnLoading('btn-seg-salvar-criar', true);
   const codigo = segGerarCodigo();
@@ -298,6 +353,7 @@ async function segSalvarCriacao() {
     await db.collection('seguranca_solicitacoes').add({
       codigo,
       ...dados,
+      ...(turnos.length ? { turnos } : {}),
       solicitanteUid: currentUser?.uid || '',
       status: 'pendente',
       criadoEm: firebase.firestore.FieldValue.serverTimestamp(),
@@ -330,11 +386,54 @@ async function segAbrirContratar(id) {
     sel.innerHTML = '<option value="">Selecione...</option>' +
       forn.map(f => `<option value="${f.id}" data-nome="${f.nome.replace(/"/g,'&quot;')}" ${f.id === s.fornecedorId ? 'selected' : ''}>${f.nome}</option>`).join('');
     if (!forn.length) sel.innerHTML = '<option value="">Nenhum fornecedor tipo Segurança cadastrado</option>';
+    _segFornLista = forn;
   } catch (e) {
     sel.innerHTML = '<option value="">Erro ao carregar fornecedores</option>';
   }
+  // Com escala (turnos): fornecedor e valor por turno. Sem escala: o formulário simples de sempre.
+  const temTurnos = Array.isArray(s.turnos) && s.turnos.length > 0;
+  document.getElementById('seg-contratar-simples').style.display = temTurnos ? 'none' : 'flex';
+  const boxT = document.getElementById('seg-contratar-turnos');
+  boxT.style.display = temTurnos ? 'block' : 'none';
+  _segContratarTurnos = temTurnos ? s.turnos.map((t, i) => ({ ...t, _i: i, valor: t.valor != null ? t.valor : '' })) : [];
+  if (temTurnos) segRenderContratarTurnos();
   document.getElementById('modal-seg-contratar').classList.remove('hidden');
 }
+
+let _segFornLista = [];
+let _segContratarTurnos = [];
+function segRenderContratarTurnos() {
+  const box = document.getElementById('seg-contratar-turnos');
+  const opts = sel => '<option value="">Selecione...</option>' + _segFornLista.map(f => `<option value="${_segEsc(f.id)}" ${f.id === sel ? 'selected' : ''}>${_segEsc(f.nome)}</option>`).join('');
+  const total = _segContratarTurnos.reduce((a, t) => a + (parseFloat(t.valor) || 0), 0);
+  box.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:10px;">
+      <div style="flex:1;"><label class="form-label">Mesmo fornecedor para todos os turnos</label><select class="form-select" id="seg-contratar-todos">${opts('')}</select></div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="segAplicarFornTodos()">Aplicar a todos</button>
+    </div>
+    ${_segContratarTurnos.map(t => {
+      const resumo = segResumoTurnos([t])[0];
+      return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;">
+        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">${_segEsc(resumo)}</div>
+        <div style="display:grid;grid-template-columns:1fr 130px;gap:8px;">
+          <div><label class="form-label">Fornecedor *</label><select class="form-select" onchange="segUpdContratarTurno(${t._i},'fornecedorId',this.value)">${opts(t.fornecedorId)}</select></div>
+          <div><label class="form-label">Valor (R$) *</label><input type="number" step="0.01" min="0" class="form-input" value="${_segEsc(t.valor)}" oninput="segUpdContratarTurno(${t._i},'valor',this.value)"></div>
+        </div></div>`;
+    }).join('')}
+    <div style="text-align:right;font-size:13px;font-weight:700;" id="seg-contratar-total">Total: R$ ${total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</div>`;
+}
+function segUpdContratarTurno(i, campo, v) {
+  const t = _segContratarTurnos.find(x => x._i === i); if (!t) return;
+  t[campo] = v;
+  const total = _segContratarTurnos.reduce((a, x) => a + (parseFloat(x.valor) || 0), 0);
+  const el = document.getElementById('seg-contratar-total'); if (el) el.textContent = 'Total: R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+}
+function segAplicarFornTodos() {
+  const v = document.getElementById('seg-contratar-todos').value; if (!v) return;
+  _segContratarTurnos.forEach(t => { t.fornecedorId = v; });
+  segRenderContratarTurnos();
+}
+window.segRenderContratarTurnos = segRenderContratarTurnos; window.segUpdContratarTurno = segUpdContratarTurno; window.segAplicarFornTodos = segAplicarFornTodos;
 window.segAbrirContratar = segAbrirContratar;
 
 function segFecharContratar() {
@@ -346,6 +445,7 @@ window.segFecharContratar = segFecharContratar;
 async function segSalvarContratacao() {
   const s = _segCache.find(x => x.id === _segContratarId);
   if (!s) return;
+  if (_segContratarTurnos.length) return segSalvarContratacaoTurnos(s);
   const sel = document.getElementById('seg-contratar-fornecedor');
   const fornecedorId = sel.value;
   const fornecedorNome = sel.selectedOptions[0]?.dataset.nome || '';
@@ -374,3 +474,52 @@ async function segSalvarContratacao() {
   setBtnLoading('btn-seg-salvar-contratacao', false);
 }
 window.segSalvarContratacao = segSalvarContratacao;
+
+// Contratação com escala: cada turno tem fornecedor e valor. Um lançamento no Financeiro por FORNECEDOR
+// (código = id da solicitação; os demais fornecedores ganham "-F2", "-F3"…, igual aos pedidos divididos).
+async function segSalvarContratacaoTurnos(s) {
+  const ts = _segContratarTurnos;
+  if (ts.some(t => !t.fornecedorId || !(parseFloat(t.valor) > 0))) { showToast('Informe fornecedor e valor em todos os turnos.'); return; }
+  const nomeDe = id => (_segFornLista.find(f => f.id === id) || {}).nome || '';
+  // soma por fornecedor, mantendo o código já usado quando o fornecedor já tinha parte nesta solicitação
+  const antigas = Array.isArray(s.partesFornecedor) ? s.partesFornecedor : [];
+  const porForn = {};
+  ts.forEach(t => { const g = (porForn[t.fornecedorId] = porForn[t.fornecedorId] || { fornecedorId: t.fornecedorId, fornecedorNome: nomeDe(t.fornecedorId), valor: 0 }); g.valor = Math.round((g.valor + parseFloat(t.valor)) * 100) / 100; });
+  const usados = new Set();
+  const partes = Object.values(porForn).map(g => { const a = antigas.find(x => x.fornecedorId === g.fornecedorId); if (a && a.pedidoRef) { usados.add(a.pedidoRef); return { ...g, pedidoRef: a.pedidoRef }; } return g; });
+  let n = 1;
+  partes.forEach(p => { if (p.pedidoRef) return; let ref; do { ref = n === 1 ? s.id : `${s.id}-F${n}`; n++; } while (usados.has(ref)); usados.add(ref); p.pedidoRef = ref; });
+  const orfas = antigas.filter(a => a.pedidoRef && !partes.some(p => p.pedidoRef === a.pedidoRef));
+  if (orfas.length && !confirm(`Você tirou ${orfas.map(o => o.fornecedorNome).join(', ')} desta contratação.\nO lançamento dele(s) no Financeiro será removido, se ainda não estiver pago.\n\nContinuar?`)) return;
+
+  setBtnLoading('btn-seg-salvar-contratacao', true);
+  try {
+    const total = Math.round(partes.reduce((a, p) => a + p.valor, 0) * 100) / 100;
+    const turnosGravar = ts.map(t => ({ data: t.data, tipo: t.tipo, qtd: t.qtd, inicio: t.inicio || '', fim: t.fim || '', obs: t.obs || '', fornecedorId: t.fornecedorId, fornecedorNome: nomeDe(t.fornecedorId), valor: parseFloat(t.valor) }));
+    await db.collection('seguranca_solicitacoes').doc(s.id).update({
+      turnos: turnosGravar, partesFornecedor: partes,
+      fornecedorId: partes[0].fornecedorId, fornecedorNome: partes.map(p => p.fornecedorNome).join(' + '), valor: total, status: 'contratado',
+    });
+    for (const p of partes) {
+      await _syncFinanceiroLancar({
+        pedidoRef: p.pedidoRef, pedidoId: s.id,
+        fornecedor: p.fornecedorNome, fornecedorId: p.fornecedorId,
+        classificacao: 'Segurança', destinatario: s.evento,
+        valor: p.valor, pago: '', valorPago: 0,
+        modulo: 'seguranca', dataRef: s.dataEvento,
+      });
+    }
+    let naoRemovidas = 0;
+    for (const o of orfas) {
+      const q = await db.collection('compras_financeiro').where('pedidoRef', '==', o.pedidoRef).get();
+      for (const d of q.docs) { const x = d.data(); if (x.pedidoId === s.id && x.pago !== 'Sim' && !(Number(x.valorPago) > 0)) await db.collection('compras_financeiro').doc(d.id).delete(); else naoRemovidas++; }
+    }
+    showToast('✅ Contratação registrada!' + (partes.length > 1 ? ` ${partes.length} fornecedores, ${partes.length} lançamentos no Financeiro.` : '') + (naoRemovidas ? ` ⚠ ${naoRemovidas} lançamento(s) já pago(s) não foram removidos — ajuste no Financeiro.` : ''));
+    segFecharContratar();
+    segCarregarLista();
+  } catch (e) {
+    showToast('Erro: ' + e.message);
+  }
+  setBtnLoading('btn-seg-salvar-contratacao', false);
+}
+window.segSalvarContratacaoTurnos = segSalvarContratacaoTurnos;

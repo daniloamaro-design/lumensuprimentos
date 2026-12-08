@@ -1943,7 +1943,7 @@ function openAttachModal() {
   // reabrir e salvar dobrava o valor da NF extra no total). Reconstrói aqui
   // só a parte da principal, subtraindo os extras já contabilizados.
   const somaExtrasAtual = (src?.nfExtras || []).reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
-  const nfValorPrincipal = (parseFloat(src?.nfValor) || 0) - somaExtrasAtual;
+  const nfValorPrincipal = Math.round(((parseFloat(src?.nfValor) || 0) - somaExtrasAtual) * 100) / 100;   // sem sobra de ponto flutuante (399,80000000000007)
   document.getElementById('attach-nf-valor').value      = nfValorPrincipal > 0 ? nfValorPrincipal : (src?.nfValor || '');
   document.getElementById('attach-boleto-venc').value   = src?.boletoVencimento || '';
   document.getElementById('attach-obs').value           = src?.attachObs || '';
@@ -2055,7 +2055,7 @@ async function saveAttachment() {
   const parteAtual = parteIdx != null ? detailOrderData.divisaoFornecedores.partes[parteIdx] : null;
   const nfNumero   = document.getElementById('attach-nf-num').value.trim();
   const nfValor    = document.getElementById('attach-nf-valor').value;
-  const nfValorPrincipal = parseFloat(nfValor) || 0; // só a NF principal, sem somar as complementares — usado pra sincronizar o Financeiro NF a NF
+  const nfValorPrincipal = Math.round((parseFloat(nfValor) || 0) * 100) / 100; // só a NF principal, sem somar as complementares — usado pra sincronizar o Financeiro NF a NF
   const boletoVenc = document.getElementById('attach-boleto-venc').value;
   const attachObs  = document.getElementById('attach-obs').value;
   const supSel         = document.getElementById('attach-supplier');
@@ -2138,7 +2138,7 @@ async function saveAttachment() {
 
     // nf_valor passa a refletir a NF principal + eventuais complementares
     const somaExtras = nfExtrasFinal.reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
-    update.nfValor = (parseFloat(nfValor) || 0) + somaExtras;
+    update.nfValor = Math.round(((parseFloat(nfValor) || 0) + somaExtras) * 100) / 100;
   } catch(storageErr) {
     console.warn('Storage upload error (saving metadata only):', storageErr);
     if (nfFile)     update.nfFileName     = nfFile.name;
