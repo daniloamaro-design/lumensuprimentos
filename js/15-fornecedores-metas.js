@@ -852,7 +852,18 @@ const MESES_PT = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO',
 // existe lançamento pra essa referência, não duplica — só promove pra pago
 // se for esse o caso. Nunca lança exceção pro chamador — é sempre best-effort, o fluxo
 // principal (salvar o pedido/passagem/frete) não pode travar por isso.
-async function _syncFinanceiroLancar({ pedidoRef, pedidoId, fornecedor, fornecedorId, classificacao, destinatario, valor, pago, valorPago, modulo, dataRef, vencimentoStr, obs }) {
+// Duas chamadas para o MESMO código ao mesmo tempo (duplo clique em Salvar, liberação + NF) liam "não existe" e
+// criavam dois lançamentos iguais. Serializa por pedidoRef dentro desta aba: a 2ª espera a 1ª e então só atualiza.
+const _syncLancFila = {};
+function _syncFinanceiroLancar(args) {
+  const k = args && args.pedidoRef; if (!k) return Promise.resolve();
+  const prev = _syncLancFila[k] || Promise.resolve();
+  const atual = prev.catch(() => {}).then(() => _syncFinanceiroLancarUm(args));
+  _syncLancFila[k] = atual;
+  atual.finally(() => { if (_syncLancFila[k] === atual) delete _syncLancFila[k]; });
+  return atual;
+}
+async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornecedorId, classificacao, destinatario, valor, pago, valorPago, modulo, dataRef, vencimentoStr, obs }) {
   if (!pedidoRef || !(Number(valor) > 0)) return;
   valor = Math.round(Number(valor) * 100) / 100;   // centavos exatos (evita 399,80000000000007)
   try {

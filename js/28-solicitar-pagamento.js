@@ -653,9 +653,11 @@ async function spgMarcarSolicitados(k) {
   const agora = new Date().toISOString();
   const btn = document.getElementById(`spg-${k}-solicitar`);
   if (btn) { btn.disabled = true; btn.innerHTML = '<div class="spinner"></div> Aguarde...'; }
+  let feitos = 0;
   try {
     for (const id of ids) {
       await db.collection('compras_financeiro').doc(id).update({ pagamentoSolicitadoEm: agora, pagamentoSolicitadoPor: nome, ...(c.fixos || {}) });
+      feitos++;
     }
     st.lista = st.lista.filter(l => !st.sel.has(l.id));
     st.sel = new Set();
@@ -663,7 +665,11 @@ async function spgMarcarSolicitados(k) {
     spgRenderizar(k);
   } catch (e) {
     console.error('spgMarcarSolicitados', e);
-    showToast('❌ Erro: ' + e.message);
+    // Os que já foram gravados saem da lista (já estão no Financeiro); os demais continuam selecionados para tentar de novo.
+    const ok = new Set(ids.slice(0, feitos));
+    st.lista = st.lista.filter(l => !ok.has(l.id));
+    st.sel = new Set(ids.slice(feitos));
+    showToast(`❌ Erro depois de ${feitos} de ${ids.length}: ` + e.message + (feitos ? ' — os ' + feitos + ' primeiros já foram para o Financeiro.' : ''));
     spgRenderizar(k);
   }
 }
