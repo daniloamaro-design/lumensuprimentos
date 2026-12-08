@@ -818,20 +818,32 @@ async function pagAbrirRevisaoDuplicados() {
       if (!grupos.has(chave)) grupos.set(chave, []);
       grupos.get(chave).push(d);
     });
+    // 2ª regra: mesmo PEDIDO + mesmo fornecedor + mesmo valor, mesmo com vencimento/mês diferentes. Pega o par
+    // "-F2" x "-NF2" e pedidos refeitos, que a chave acima não enxerga. Só entra quem ainda não caiu em grupo da 1ª regra.
+    const jaAgrupado = new Set();
+    [...grupos.values()].filter(g => g.length > 1).forEach(g => g.forEach(d => jaAgrupado.add(d.docId)));
+    const gruposPedido = new Map();
+    todos.forEach(d => {
+      if (!d.pedidoId || jaAgrupado.has(d.docId)) return;
+      const k = 'P|' + d.pedidoId + '|' + String(d.fornecedor || '').trim().toLowerCase() + '|' + (Math.round((parseFloat(d.valor) || 0) * 100) / 100).toFixed(2);
+      if (!gruposPedido.has(k)) gruposPedido.set(k, []);
+      gruposPedido.get(k).push(d);
+    });
+    gruposPedido.forEach((v, k) => grupos.set(k, v));
 
     _dupGroups = [...grupos.entries()]
       .filter(([,docs]) => docs.length > 1)
       .map(([chave, docs], idx) => {
-        // sugestão de qual manter: prioriza o já marcado como Pago, depois Lançado SP, depois o mais antigo (importadoEm)
+        // sugestão de qual manter: prioriza o já Pago, depois o já Solicitado, depois Lançado SP, depois o mais antigo (importadoEm)
         const ordenados = [...docs].sort((a,b) => {
-          const score = x => (FIN_PAGO(x.pago) ? 2 : 0) + (x.lancadoSP === 'Sim' ? 1 : 0);
+          const score = x => (FIN_PAGO(x.pago) ? 4 : 0) + (x.pagamentoSolicitadoEm ? 2 : 0) + (x.lancadoSP === 'Sim' ? 1 : 0);
           const sd = score(b) - score(a);
           if (sd !== 0) return sd;
           const ta = a.importadoEm?.toMillis ? a.importadoEm.toMillis() : 0;
           const tb = b.importadoEm?.toMillis ? b.importadoEm.toMillis() : 0;
           return ta - tb;
         });
-        return { gid: 'g' + idx, chave, docs, manterSugerido: ordenados[0].docId };
+        return { gid: 'g' + idx, chave, docs, manterSugerido: ordenados[0].docId, porPedido: String(chave).startsWith('P|') };
       });
 
     if (_dupGroups.length === 0) {
@@ -849,6 +861,8 @@ async function pagAbrirRevisaoDuplicados() {
           : excelDateToStr(d.dataCompraSerial)) || '—';
         return `<tr>
           <td style="text-align:center;"><input type="radio" name="keep-${g.gid}" value="${d.docId}" ${d.docId === g.manterSugerido ? 'checked' : ''} onchange="pagAtualizarResumoDup()"></td>
+          <td style="font-size:11px;font-weight:700;">${d.pedidoRef || '—'}</td>
+          <td style="font-size:11px;">${FIN_PAGO(d.pago) ? '✅ Pago' : d.pagamentoSolicitadoEm ? '📤 Solicitado' : d.aguardaSolicitacao ? '⏳ Aguardando' : 'Em aberto'}</td>
           <td style="font-size:11px;">${comp}</td>
           <td style="font-size:11px;">${vencBR(d.vencimentoStr) || '—'}</td>
           <td style="font-size:11px;text-align:center;">${FIN_PAGO(d.pago) ? '✅' : '—'}</td>
@@ -861,12 +875,13 @@ async function pagAbrirRevisaoDuplicados() {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
           <strong style="font-size:13px;">${d0.fornecedor || '—'} • ${d0.destinatario || '—'} • ${d0.mes || ''}/${d0.ano || ''} • ${valorFmt} <span style="font-weight:400;color:var(--text-muted);">(${g.docs.length} cópias)</span></strong>
           <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer;">
-            <input type="checkbox" class="dup-skip" data-gid="${g.gid}" onchange="pagAtualizarResumoDup()"> Não excluir este grupo
+            <input type="checkbox" class="dup-skip" data-gid="${g.gid}" ${g.porPedido ? 'checked' : ''} onchange="pagAtualizarResumoDup()"> Não excluir este grupo
           </label>
         </div>
+        ${g.porPedido ? '<div style="font-size:11px;color:var(--warn);margin-bottom:6px;">⚠ Mesmo pedido, fornecedor e valor, mas vencimento/mês diferentes (ex.: -F2 e -NF2). Pode ser duplicado ou duas NFs de mesmo valor: confira os códigos e desmarque "Não excluir" só se for duplicado.</div>' : ''}
         <table style="width:100%;border-collapse:collapse;">
           <thead><tr style="text-align:left;color:var(--text-muted);font-size:10px;text-transform:uppercase;">
-            <th style="width:60px;text-align:center;">Manter</th><th>Competência</th><th>Vencimento</th><th style="text-align:center;">Pago</th><th style="text-align:center;">Lanç. SP</th><th>Importado em</th><th>ID</th>
+            <th style="width:60px;text-align:center;">Manter</th><th>Código</th><th>Situação</th><th>Competência</th><th>Vencimento</th><th style="text-align:center;">Pago</th><th style="text-align:center;">Lanç. SP</th><th>Importado em</th><th>ID</th>
           </tr></thead>
           <tbody>${rows}</tbody>
         </table>
@@ -898,18 +913,28 @@ function pagAtualizarResumoDup() {
 }
 
 async function pagExcluirDuplicadosSelecionados() {
-  const deletar = [];
+  const deletar = [], docsDeletar = [];
   _dupGroups.forEach(g => {
     const skip = document.querySelector(`.dup-skip[data-gid="${g.gid}"]`)?.checked;
     if (skip) return;
     const manterId = document.querySelector(`input[name="keep-${g.gid}"]:checked`)?.value;
-    g.docs.forEach(d => { if (d.docId !== manterId) deletar.push(d.docId); });
+    g.docs.forEach(d => { if (d.docId !== manterId) { deletar.push(d.docId); docsDeletar.push(d); } });
   });
 
   if (deletar.length === 0) { showToast('Nada selecionado para excluir.'); return; }
 
-  const ok = confirm(`Confirma a exclusão de ${deletar.length} lançamento(s) duplicado(s)?\n\nEsta ação é irreversível.`);
+  const jaEnviados = docsDeletar.filter(d => FIN_PAGO(d.pago) || d.pagamentoSolicitadoEm).length;
+  const ok = confirm(`Confirma a exclusão de ${deletar.length} lançamento(s) duplicado(s)?\n\n`
+    + (jaEnviados ? `⚠️ ${jaEnviados} deles JÁ FORAM SOLICITADOS/PAGOS. Se a planilha já foi ao financeiro, apagar aqui não desfaz lá.\n\n` : '')
+    + `Será baixado um backup (JSON) antes de apagar. Esta ação é irreversível no sistema.`);
   if (!ok) return;
+  try {   // backup antes de apagar
+    const bk = docsDeletar.map(d => ({ ...d, id: d.docId }));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(bk, null, 2)], { type: 'application/json' }));
+    a.download = `backup_duplicados_excluidos_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { console.warn('backup duplicados', e); }
 
   const btn = document.getElementById('btn-dup-pag-excluir');
   btn.disabled = true;
