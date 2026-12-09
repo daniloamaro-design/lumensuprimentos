@@ -2270,7 +2270,7 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
       </div>
       <div class="card-body" style="padding:0;">
         <div class="table-wrap">
-          <table class="fin-table">
+          <table class="fin-table pag-table">
             <thead>
               <tr>
                 <th style="width:36px;"><input type="checkbox" id="pag-check-header" onchange="pagSelecionarTodos(this.checked)"></th>
@@ -2282,7 +2282,7 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
                 <th class="pag-th-sort" onclick="pagOrdenarPor('valor')" style="text-align:right;cursor:pointer;user-select:none;">Valor<span id="pag-sort-valor" class="pag-sort-arrow"></span></th>
                 <th>Obs</th>
                 <th style="text-align:center;">Lançado SP</th>
-                <th style="text-align:center; min-width:180px;">Status Pagamento</th>
+                <th style="text-align:center; min-width:150px;">Status Pagamento</th>
               </tr>
             </thead>
             <tbody id="pag-tbody">

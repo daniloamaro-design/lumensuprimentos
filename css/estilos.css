@@ -1363,3 +1363,15 @@ table { min-width: 0 !important; }
   .flex.gap-12 > .flex-1, .flex.gap-8 > .flex-1 { flex: 1 1 170px; min-width: 150px; }
   .flex.gap-12 .form-select, .flex.gap-12 .form-input { min-width: 130px; }
 }
+
+/* ══ Financeiro → Pagamentos: tabela se adapta à largura da tela (sem cortar colunas) ══ */
+.pag-table { table-layout: auto; }
+.pag-table .pag-td-forn { min-width: 150px; overflow-wrap: anywhere; }
+.pag-table .pag-forn-acoes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.pag-table td, .pag-table th { padding-left: 8px; padding-right: 8px; }
+@media (max-width: 1400px) {
+  .pag-table th:nth-child(8), .pag-table td:nth-child(8) { display: none; }   /* Obs: cabe só em tela larga */
+}
+@media (max-width: 1100px) {
+  .pag-table th:nth-child(4), .pag-table td:nth-child(4) { display: none; }   /* Mês/Ano: o dia do pedido já aparece no vencimento/detalhe */
+}
