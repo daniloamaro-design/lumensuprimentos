@@ -1373,5 +1373,5 @@ table { min-width: 0 !important; }
   .pag-table th:nth-child(8), .pag-table td:nth-child(8) { display: none; }   /* Obs: cabe só em tela larga */
 }
 @media (max-width: 1100px) {
-  .pag-table th:nth-child(5), .pag-table td:nth-child(5) { display: none; }   /* Mês/Ano (a 1ª coluna é o checkbox; a Casa/Destinatário, 4ª, fica sempre) */
+  .pag-table th:nth-child(9), .pag-table td:nth-child(9) { display: none; }   /* Lançado SP (a 1ª coluna é o checkbox; Casa e Mês/Ano ficam sempre) */
 }
