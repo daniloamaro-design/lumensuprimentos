@@ -730,6 +730,18 @@ async function opcGerenteDecisao(cotId, valor) {
     // Gerente/admin/diretor/coordenador podem aprovar diretamente sem depender do coordenador
     const isGerentePlus = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role);
 
+    // Pedido dividido entre fornecedores: liberar por UMA cotação libera o pedido inteiro e deixa a(s)
+    // outra(s) "aguardando gerente" sem lançamento no Financeiro. Obriga a liberar pela tela de divisão.
+    if (valor === true && cotData.orderId) {
+      const irmas = await db.collection('quotations').where('orderId', '==', cotData.orderId).get();
+      const outrasPend = irmas.docs.filter(d => d.id !== cotId && d.data().statusCoordenador === 'aprovado'
+        && d.data().statusGerente !== 'aprovado' && d.data().statusGerente !== 'recusado');
+      if (outrasPend.length) {
+        showToast('⚠️ Este pedido tem mais de um fornecedor aprovado pelo coordenador. Use "Aprovar por produto" para liberar todos de uma vez.');
+        return;
+      }
+    }
+
     if (valor === true && !isGerentePlus && cotData.statusCoordenador !== 'aprovado') {
       showToast('⚠️ O coordenador ainda não aprovou esta cotação!');
       return;

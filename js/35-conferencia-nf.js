@@ -27,7 +27,14 @@ function _confMontarLinhas() {
     if (dividido) {
       dv.partes.forEach((p, i) => add(p.pedidoRef || (o.code || o.id), p.fornecedorNome, p.valor, p.anexos || (i === 0 ? o : {})));
     } else {
-      add(o.code || o.id, o.fornecedorNome || o.cotacaoFornecedor, o.cotacaoValor, o);
+      // Pedido com mais de uma NF (NF 2, NF 3…): o.nfValor é a SOMA de todas. O orçado é de um só
+      // fornecedor, então compara só a NF principal com ele; as demais NFs entram separadas, sem orçado.
+      const extras = Array.isArray(o.nfExtras) ? o.nfExtras : [];
+      const somaExtras = extras.reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
+      const principal = extras.length ? Object.assign({}, o, { nfValor: Math.round(((parseFloat(o.nfValor) || 0) - somaExtras) * 100) / 100 }) : o;
+      add(o.code || o.id, o.fornecedorNome || o.cotacaoFornecedor, o.cotacaoValor, principal);
+      extras.forEach((ex, i) => add((o.code || o.id) + '-NF' + (i + 2), ex.fornecedorNome || ex.fornecedor || '', 0,
+        { nfValor: ex.valor, nfNumero: ex.numero, nfFileURL: ex.fileUrl }));
     }
   });
   return out;

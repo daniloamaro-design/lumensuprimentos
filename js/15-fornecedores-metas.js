@@ -854,6 +854,8 @@ const MESES_PT = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO',
 // principal (salvar o pedido/passagem/frete) não pode travar por isso.
 // Duas chamadas para o MESMO código ao mesmo tempo (duplo clique em Salvar, liberação + NF) liam "não existe" e
 // criavam dois lançamentos iguais. Serializa por pedidoRef dentro desta aba: a 2ª espera a 1ª e então só atualiza.
+// 'AAAA-MM-DD' → serial do Excel (dia inteiro). Mantém vencimentoSerial junto com o texto, senão a ordenação do Financeiro fica errada.
+function _serialDeIso(s) { const p = String(s || '').slice(0, 10).split('-'); return p.length === 3 && +p[0] > 2000 ? Math.floor(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000) + 25569 : null; }
 const _syncLancFila = {};
 function _syncFinanceiroLancar(args) {
   const k = args && args.pedidoRef; if (!k) return Promise.resolve();
@@ -890,7 +892,7 @@ async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornec
       if (fornecedorId && fornecedorId !== atual.fornecedorId) upd.fornecedorId = fornecedorId;
       if (destinatario && destinatario !== atual.destinatario) upd.destinatario = destinatario;
       // vencimento/observação informados na NF (só quando preenchidos — nunca apaga o que já existe)
-      if (vencimentoStr && vencimentoStr !== atual.vencimentoStr) upd.vencimentoStr = vencimentoStr;
+      if (vencimentoStr && vencimentoStr !== atual.vencimentoStr) { upd.vencimentoStr = vencimentoStr; const sv = _serialDeIso(vencimentoStr); if (sv) upd.vencimentoSerial = sv; }
       if (Object.keys(upd).length) await db.collection('compras_financeiro').doc(doc.id).update(upd);
       return;
     }
@@ -907,7 +909,7 @@ async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornec
       });
       if (igual) {
         const upd = {};
-        if (vencimentoStr && vencimentoStr !== igual.data().vencimentoStr) upd.vencimentoStr = vencimentoStr;
+        if (vencimentoStr && vencimentoStr !== igual.data().vencimentoStr) { upd.vencimentoStr = vencimentoStr; const sv = _serialDeIso(vencimentoStr); if (sv) upd.vencimentoSerial = sv; }
         if (Object.keys(upd).length) await db.collection('compras_financeiro').doc(igual.id).update(upd);
         return;
       }
@@ -919,7 +921,7 @@ async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornec
       mes: MESES_PT[ref.getMonth()], ano: ref.getFullYear(), dataCompraSerial: ref.getTime(),
       valor: Number(valor), pago: pago || '', valorPago: Number(valorPago) || 0,
       pedidoRef, pedidoId: pedidoId || '', modulo,
-      ...(vencimentoStr ? { vencimentoStr } : {}),
+      ...(vencimentoStr ? { vencimentoStr, ...(_serialDeIso(vencimentoStr) ? { vencimentoSerial: _serialDeIso(vencimentoStr) } : {}) } : {}),
       obs: obs || `Lançado automaticamente — ${pedidoRef}`,
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),
     });

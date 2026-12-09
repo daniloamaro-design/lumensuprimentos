@@ -220,12 +220,14 @@ function _finCompletarVencimentos(lista) {
   };
   lista.forEach(d => {
     d._vencOrig = d.vencimentoStr || ''; d._vencSerOrig = d.vencimentoSerial || null;   // valores gravados, antes do cálculo em memória
-    if (d.vencimentoSerial) return;
+    // A data que aparece na tela é a do TEXTO (vencimentoStr); o serial gravado podia ficar velho quando o vencimento era
+    // alterado só no texto (NF/boleto), e aí a ordenação e as cores "atrasado" divergiam do que o usuário via.
     const str = String(d.vencimentoStr || '').trim();
     let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
     if (m) { d.vencimentoSerial = serialDeData(+m[1], +m[2], +m[3]); return; }
     m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(str);
     if (m) { d.vencimentoSerial = serialDeData(+m[3], +m[2], +m[1]); return; }
+    if (d.vencimentoSerial) return;
     if (str && str !== '—') return;
     const dias = prazoDe(d);
     if (dias == null) return;
