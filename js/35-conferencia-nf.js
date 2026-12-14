@@ -37,31 +37,40 @@ function _confMontarLinhas() {
       out.push({ id: o.id, ref, house: o.house || '', forn: forn || '', data, orcado, nf, dif: sit === 'sem_orcado' ? 0 : dif, sit,
         nfNumero: an.nfNumero || '', nfUrl: an.nfFileURL || '', extra: !!an.multi });
     };
+    const code = o.code || o.id, soma = ex => (Array.isArray(ex) ? ex : []).reduce((t, e) => t + (parseFloat(e.valor) || 0), 0);
+    const r2 = n => Math.round(n * 100) / 100;
+    // Cada NF (principal e complementares, de qualquer parte) é comparada com o orçado DO PRÓPRIO FORNECEDOR dela.
+    // Várias NFs do mesmo fornecedor somam. Nunca se compara a nota de um fornecedor com o orçado de outro.
+    const nfs = [], orcPorForn = [];
+    const addOrc = (fId, fNome, valor) => { const k = fId || _confNorm(fNome); const g = orcPorForn.find(x => x.k === k); if (g) g.valor += valor; else orcPorForn.push({ k, fId, fNome, valor }); };
     if (dividido) {
-      dv.partes.forEach((p, i) => add(p.pedidoRef || (o.code || o.id), p.fornecedorNome, p.valor, p.anexos || (i === 0 ? o : {})));
+      dv.partes.forEach((p, i) => {
+        const an = p.anexos || (i === 0 ? o : {});
+        const ref = p.pedidoRef || (i === 0 ? code : code + '-F' + (i + 1));
+        addOrc(p.fornecedorId || '', p.fornecedorNome || '', parseFloat(p.valor) || 0);
+        const ex = Array.isArray(an.nfExtras) ? an.nfExtras : [];
+        nfs.push({ ref, fId: p.fornecedorId || '', fNome: p.fornecedorNome || '', valor: r2((parseFloat(an.nfValor) || 0) - soma(ex)), numero: an.nfNumero || '', url: an.nfFileURL || '' });
+        ex.forEach((e, j) => nfs.push({ ref: ref + '-NF' + (j + 2), fId: e.fornecedorId || p.fornecedorId || '', fNome: e.fornecedorNome || p.fornecedorNome || '',
+          valor: parseFloat(e.valor) || 0, numero: e.numero || '', url: e.fileUrl || '' }));
+      });
     } else {
-      const extras = Array.isArray(o.nfExtras) ? o.nfExtras : [];
-      if (!extras.length) { add(o.code || o.id, o.fornecedorNome || o.cotacaoFornecedor, o.cotacaoValor, o); return; }
-      // Pedido com mais de uma NF (NF 2, NF 3…), possivelmente de fornecedores diferentes. o.nfValor é a SOMA de todas.
-      // Cada NF é comparada com a cotação APROVADA DO PRÓPRIO FORNECEDOR dela — nunca com a de outro fornecedor.
-      const code = o.code || o.id;
-      const somaExtras = extras.reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
-      const nfs = [{ ref: code, fId: o.fornecedorId || '', fNome: o.fornecedorNome || o.cotacaoFornecedor || '', valor: Math.round(((parseFloat(o.nfValor) || 0) - somaExtras) * 100) / 100,
-        numero: o.nfNumero || '', url: o.nfFileURL || '' }];
-      extras.forEach((ex, i) => nfs.push({ ref: code + '-NF' + (i + 2), fId: ex.fornecedorId || o.fornecedorId || '', fNome: ex.fornecedorNome || o.fornecedorNome || '',
-        valor: parseFloat(ex.valor) || 0, numero: ex.numero || '', url: ex.fileUrl || '' }));
-      const grupos = [];
-      nfs.forEach(n => {
-        const k = n.fId || _confNorm(n.fNome);
-        const g = grupos.find(x => x.k === k);
-        if (g) { g.valor += n.valor; g.numero += (n.numero ? ' + ' + n.numero : ''); } else grupos.push(Object.assign({ k }, n));
-      });
-      const cots = (_confQuots[o.id] || []);
-      grupos.forEach(g => {
-        const q = cots.find(c => (g.fId && c.fornecedorId === g.fId) || (_confNorm(c.fornecedorNome) && _confNorm(c.fornecedorNome) === _confNorm(g.fNome)));
-        add(g.ref, g.fNome, q ? q.valor : 0, { nfValor: Math.round(g.valor * 100) / 100, nfNumero: g.numero, nfFileURL: g.url, multi: true });
-      });
+      const ex = Array.isArray(o.nfExtras) ? o.nfExtras : [];
+      const fId0 = o.fornecedorId || '', fNome0 = o.fornecedorNome || o.cotacaoFornecedor || '';
+      if (!ex.length) { add(code, fNome0, o.cotacaoValor, o); return; }
+      (_confQuots[o.id] || []).forEach(c => addOrc(c.fornecedorId, c.fornecedorNome, c.valor));
+      nfs.push({ ref: code, fId: fId0, fNome: fNome0, valor: r2((parseFloat(o.nfValor) || 0) - soma(ex)), numero: o.nfNumero || '', url: o.nfFileURL || '' });
+      ex.forEach((e, i) => nfs.push({ ref: code + '-NF' + (i + 2), fId: e.fornecedorId || fId0, fNome: e.fornecedorNome || fNome0, valor: parseFloat(e.valor) || 0, numero: e.numero || '', url: e.fileUrl || '' }));
     }
+    const grupos = [];
+    nfs.forEach(n => {
+      const k = n.fId || _confNorm(n.fNome);
+      const g = grupos.find(x => x.k === k);
+      if (g) { g.valor += n.valor; g.numero += (n.numero ? ' + ' + n.numero : ''); if (!g.url) g.url = n.url; } else grupos.push(Object.assign({ k }, n));
+    });
+    grupos.forEach(g => {
+      const q = orcPorForn.find(c => (g.fId && c.fId === g.fId) || (_confNorm(c.fNome) && _confNorm(c.fNome) === _confNorm(g.fNome)));
+      add(g.ref, g.fNome, q ? q.valor : 0, { nfValor: r2(g.valor), nfNumero: g.numero, nfFileURL: g.url, multi: true });
+    });
   });
   return out;
 }
