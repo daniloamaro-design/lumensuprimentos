@@ -16,7 +16,7 @@ async function _confCarregarCotacoes() {
   for (let i = 0; i < ids.length; i += 10) {
     try {
       const sn = await db.collection('quotations').where('orderId', 'in', ids.slice(i, i + 10)).get();
-      sn.docs.forEach(d => { const q = { id: d.id, ...d.data() }; if (q.status === 'aprovado') (_confQuots[q.orderId] = _confQuots[q.orderId] || []).push({ fornecedorId: q.fornecedorId || '', fornecedorNome: q.fornecedorNome || '', valor: parseFloat(q.valor) || 0 }); });
+      sn.docs.forEach(d => { const q = { id: d.id, ...d.data() }; if (q.status === 'aprovado') (_confQuots[q.orderId] = _confQuots[q.orderId] || []).push({ id: q.id, fornecedorId: q.fornecedorId || '', fornecedorNome: q.fornecedorNome || '', valor: parseFloat(q.valor) || 0, itens: Array.isArray(q.itens) ? q.itens : [] }); });
     } catch (e) { console.warn('confNF cotações', e); }
   }
 }
@@ -57,7 +57,20 @@ function _confMontarLinhas() {
       const ex = Array.isArray(o.nfExtras) ? o.nfExtras : [];
       const fId0 = o.fornecedorId || '', fNome0 = o.fornecedorNome || o.cotacaoFornecedor || '';
       if (!ex.length) { add(code, fNome0, o.cotacaoValor, o); return; }
-      (_confQuots[o.id] || []).forEach(c => addOrc(c.fornecedorId, c.fornecedorNome, c.valor));
+      // Orçado = só o que foi aprovado de cada fornecedor, não o total cotado dele. Se o pedido guarda a escolha
+      // por produto (divisaoFornecedores.porItem), soma só os produtos escolhidos para aquela cotação.
+      const porItem = dv && dv.porItem && typeof dv.porItem === 'object' ? dv.porItem : null;
+      (_confQuots[o.id] || []).forEach(c => {
+        let v = c.valor;
+        if (porItem) {
+          v = r2(Object.entries(porItem).reduce((t, [key, qid]) => {
+            if (qid !== c.id) return t;
+            const it = c.itens.find(i => i.catKey + '|' + i.prodId === key);
+            return t + (it ? (parseFloat(it.valorUnit) || 0) * (Number(it.qty) || 0) : 0);
+          }, 0));
+        }
+        addOrc(c.fornecedorId, c.fornecedorNome, v);
+      });
       nfs.push({ ref: code, fId: fId0, fNome: fNome0, valor: r2((parseFloat(o.nfValor) || 0) - soma(ex)), numero: o.nfNumero || '', url: o.nfFileURL || '' });
       ex.forEach((e, i) => nfs.push({ ref: code + '-NF' + (i + 2), fId: e.fornecedorId || fId0, fNome: e.fornecedorNome || fNome0, valor: parseFloat(e.valor) || 0, numero: e.numero || '', url: e.fileUrl || '' }));
     }
