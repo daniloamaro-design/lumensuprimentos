@@ -1829,7 +1829,7 @@ function _renderAttachExtras() {
         <div class="form-group" style="margin:0;"><label class="form-label">Número da NF</label>
           <input type="text" class="form-input" value="${_attachEscAttr(r.numero)}" oninput="_updAttachExtra('nf',${r.id},'numero',this.value)"></div>
         <div class="form-group" style="margin:0;"><label class="form-label">Valor da Nota (R$)</label>
-          <input type="number" step="0.01" class="form-input" value="${_attachEscAttr(r.valor)}" oninput="_updAttachExtra('nf',${r.id},'valor',this.value)"></div>
+          <input type="text" inputmode="decimal" placeholder="0,00" class="form-input" value="${_attachEscAttr(r.valor)}" oninput="_updAttachExtra('nf',${r.id},'valor',this.value)"></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px;">
         <div class="form-group" style="margin:0;"><label class="form-label">Vencimento do Boleto</label>
@@ -1944,7 +1944,7 @@ function openAttachModal() {
   // só a parte da principal, subtraindo os extras já contabilizados.
   const somaExtrasAtual = (src?.nfExtras || []).reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
   const nfValorPrincipal = Math.round(((parseFloat(src?.nfValor) || 0) - somaExtrasAtual) * 100) / 100;   // sem sobra de ponto flutuante (399,80000000000007)
-  document.getElementById('attach-nf-valor').value      = nfValorPrincipal > 0 ? nfValorPrincipal : (src?.nfValor || '');
+  document.getElementById('attach-nf-valor').value      = nfValorPrincipal > 0 ? _valorBRtxt(nfValorPrincipal) : (src?.nfValor ? _valorBRtxt(src.nfValor) : '');
   document.getElementById('attach-boleto-venc').value   = src?.boletoVencimento || '';
   document.getElementById('attach-obs').value           = src?.attachObs || '';
 
@@ -2011,7 +2011,7 @@ function openAttachModal() {
 
   // Carrega NFs/boletos complementares já salvos neste pedido
   _attachExtraSeq = 0;
-  _attachNfExtras = (src?.nfExtras || []).map(ex => ({ id: ++_attachExtraSeq, numero: ex.numero || '', valor: ex.valor || '', fileUrl: ex.fileUrl || '', fileName: ex.fileName || '',
+  _attachNfExtras = (src?.nfExtras || []).map(ex => ({ id: ++_attachExtraSeq, numero: ex.numero || '', valor: ex.valor ? _valorBRtxt(ex.valor) : '', fileUrl: ex.fileUrl || '', fileName: ex.fileName || '',
     vencimento: ex.vencimento || '', fornecedorId: ex.fornecedorId || '', obs: ex.obs || '', boletoUrl: ex.boletoFileUrl || '', boletoName: ex.boletoFileName || '' }));
   _attachBoletoExtras = (src?.boletoExtras || []).map(ex => ({ id: ++_attachExtraSeq, vencimento: ex.vencimento || '', fileUrl: ex.fileUrl || '', fileName: ex.fileName || '' }));
   _renderAttachExtras();
@@ -2039,13 +2039,27 @@ function onAttachFileChange(type) {
   }
 }
 
+// Valor digitado no formato brasileiro → número. Aceita "1.826,30", "1826,30", "1826.30", "R$ 419,10".
+// (O <input type="number"> lia "1.826,30" como 1,8263 — valor gravado 1.000x menor, sem aviso.)
+function parseValorBR(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  let t = String(v == null ? '' : v).replace(/[^\d.,-]/g, '');
+  if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');                         // vírgula = decimal; pontos = milhar
+  else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\.(?=.*\.)/g, '');         // 1.826.300 → só o último ponto fica
+  else if (/^-?\d{1,3}\.\d{3}$/.test(t)) t = t.replace('.', '');                         // 1.826 → 1826 (ponto de milhar)
+  const n = parseFloat(t);
+  return isFinite(n) ? n : 0;
+}
+const _valorBRtxt = n => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ',');
+
 async function saveAttachment() {
   if (!currentDetailOrderId) return;
   const orderId = currentDetailOrderId; // captura já aqui: currentDetailOrderId pode mudar
                                          // (usuário abre outro pedido) enquanto o upload roda
   // NF complementar sem valor não vira lançamento no Financeiro (fica de fora
   // sem aviso) — exige o valor antes de salvar.
-  const nfExtraSemValor = _attachNfExtras.findIndex(r => (r.file || r.fileName) && !(parseFloat(r.valor) > 0));
+  const nfExtraSemValor = _attachNfExtras.findIndex(r => (r.file || r.fileName) && !(parseValorBR(r.valor) > 0));
   if (nfExtraSemValor >= 0) {
     showToast(`⚠️ Informe o valor da NF complementar ${nfExtraSemValor + 2} — sem valor ela não entra no Financeiro.`);
     return;
@@ -2055,7 +2069,7 @@ async function saveAttachment() {
   const parteAtual = parteIdx != null ? detailOrderData.divisaoFornecedores.partes[parteIdx] : null;
   const nfNumero   = document.getElementById('attach-nf-num').value.trim();
   const nfValor    = document.getElementById('attach-nf-valor').value;
-  const nfValorPrincipal = Math.round((parseFloat(nfValor) || 0) * 100) / 100; // só a NF principal, sem somar as complementares — usado pra sincronizar o Financeiro NF a NF
+  const nfValorPrincipal = Math.round(parseValorBR(nfValor) * 100) / 100; // só a NF principal, sem somar as complementares — usado pra sincronizar o Financeiro NF a NF
   const boletoVenc = document.getElementById('attach-boleto-venc').value;
   const attachObs  = document.getElementById('attach-obs').value;
   const supSel         = document.getElementById('attach-supplier');
@@ -2065,7 +2079,7 @@ async function saveAttachment() {
     : (detailOrderData?.fornecedorNome || ''));
 
   const update = {
-    nfNumero, nfValor: parseFloat(nfValor)||0,
+    nfNumero, nfValor: parseValorBR(nfValor),
     boletoVencimento: boletoVenc || null,
     fornecedorId, fornecedorNome, attachObs,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -2115,7 +2129,7 @@ async function saveAttachment() {
       }
       const fornEx = r.fornecedorId ? (suppliersCache.find(sp => sp.id === r.fornecedorId) || null) : null;
       nfExtrasFinal.push({
-        numero: r.numero || '', valor: parseFloat(r.valor) || 0, fileUrl, fileName,
+        numero: r.numero || '', valor: parseValorBR(r.valor), fileUrl, fileName,
         vencimento: r.vencimento || '', obs: r.obs || '',
         fornecedorId: r.fornecedorId || '', fornecedorNome: fornEx ? fornEx.nome : '',
         boletoFileUrl, boletoFileName,
@@ -2138,7 +2152,7 @@ async function saveAttachment() {
 
     // nf_valor passa a refletir a NF principal + eventuais complementares
     const somaExtras = nfExtrasFinal.reduce((s, ex) => s + (parseFloat(ex.valor) || 0), 0);
-    update.nfValor = Math.round(((parseFloat(nfValor) || 0) + somaExtras) * 100) / 100;
+    update.nfValor = Math.round((parseValorBR(nfValor) + somaExtras) * 100) / 100;
   } catch(storageErr) {
     console.warn('Storage upload error (saving metadata only):', storageErr);
     if (nfFile)     update.nfFileName     = nfFile.name;
@@ -2514,7 +2528,7 @@ Retorne APENAS este JSON, sem texto adicional:
     let avisoValor = '';
     if (parsed.numeroNota && campoNum) campoNum.value = parsed.numeroNota;
     if (parsed.valorTotal > 0 && campoValor) {
-      campoValor.value = Number(parsed.valorTotal).toFixed(2);
+      campoValor.value = _valorBRtxt(parsed.valorTotal);
     } else if (campoValor) {
       // IA não achou o total impresso — soma os itens que ela conseguiu ler,
       // como estimativa (avisa que é estimativa, não o valor real da nota).
@@ -2522,7 +2536,7 @@ Retorne APENAS este JSON, sem texto adicional:
         const item = itens.find(i => i.prodId === it.prodId);
         return s + (Number(it.precoUnitario) || 0) * (Number(item?.qty) || 0);
       }, 0);
-      if (somaItens > 0) { campoValor.value = somaItens.toFixed(2); avisoValor = ' Valor total é uma estimativa (soma dos itens lidos) — confira antes de salvar.'; }
+      if (somaItens > 0) { campoValor.value = _valorBRtxt(somaItens); avisoValor = ' Valor total é uma estimativa (soma dos itens lidos) — confira antes de salvar.'; }
     }
 
     // Salva em prices_historico — best effort: se isso falhar (ex.: preço
