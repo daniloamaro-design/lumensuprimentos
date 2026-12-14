@@ -1383,3 +1383,11 @@ table { min-width: 0 !important; }
   .table-wrap { overflow-x: auto; }   /* só rola de lado se, mesmo quebrando, ainda não couber */
 }
 .tbl-cards td[data-label="Ações"]::before { content: none; }
+
+/* Segurança: lista sem rolagem lateral (colunas agrupadas, largura fixa, texto quebra) */
+.seg-table{width:100%;table-layout:fixed;}
+.seg-table th,.seg-table td{white-space:normal !important;overflow-wrap:anywhere;vertical-align:top;padding:10px 8px;}
+.seg-table th:nth-child(1){width:11%;} .seg-table th:nth-child(2){width:9%;} .seg-table th:nth-child(3){width:17%;}
+.seg-table th:nth-child(4){width:8%;} .seg-table th:nth-child(5){width:13%;} .seg-table th:nth-child(6){width:17%;}
+.seg-table th:nth-child(7){width:13%;} .seg-table th:nth-child(8){width:12%;}
+@media (max-width:1280px){.seg-table{table-layout:auto;}}

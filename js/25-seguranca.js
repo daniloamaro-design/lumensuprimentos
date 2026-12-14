@@ -203,7 +203,8 @@ window.segResumoTurnos = segResumoTurnos;
 let _segCache = [];
 let segPage = 1;
 
-const SEG_COLUNAS = ['Código','Tipo','Data','Horário','Local','Endereço','Casa/Unidade','Qtd. Pessoas','Menores?','Solicitante','Contato','Grupo','Serviço','Observações','Status','Fornecedor','Valor','Ações'];
+// Colunas agrupadas (informação empilhada na célula) para tudo caber na largura da tela, sem rolagem lateral.
+const SEG_COLUNAS = ['Solicitação','Data / Horário','Local','Pessoas','Solicitante','Serviço / Observações','Situação','Ações'];
 
 function segTabelaVazia(mensagem) {
   return `<div class="table-wrap" style="overflow-x:auto;"><table>
@@ -257,29 +258,20 @@ async function segCarregarLista() {
         acoes.push(`<button class="btn btn-outline btn-sm" onclick="segCancelar('${s.id}')">Cancelar</button>`);
       }
       const horario = s.horarioInicio ? s.horarioInicio + (s.horarioFim ? '–' + s.horarioFim : '') : '—';
+      const sub = t => `<div style="font-size:11.5px;color:var(--text-muted);line-height:1.4;">${t}</div>`;
       return `<tr>
-        <td style="white-space:nowrap;">${s.codigo || '—'}</td>
-        <td>${s.evento || '—'}</td>
-        <td style="white-space:nowrap;">${fmtData(s.dataEvento)}</td>
-        <td style="white-space:nowrap;">${horario}</td>
-        <td>${s.local || '—'}</td>
-        <td>${s.endereco || '—'}</td>
-        <td>${s.casa || '—'}</td>
-        <td style="text-align:center;">${s.qtdPessoas || '—'}</td>
-        <td style="text-align:center;">${s.temMenores ? '🧒 Sim' : 'Não'}</td>
-        <td>${s.solicitanteNome || '—'}</td>
-        <td style="white-space:nowrap;">${s.solicitanteContato || '—'}</td>
-        <td>${s.grupo || '—'}</td>
-        <td>${s.servico || '—'}</td>
-        <td>${s.obs || '—'}${(s.turnos && s.turnos.length) ? `<div style="margin-top:6px;font-size:11.5px;line-height:1.5;"><b>Escala:</b><br>${segResumoTurnos(s.turnos).map(_segEsc).join('<br>')}</div>` : ''}</td>
-        <td style="white-space:nowrap;color:${st.cor};font-weight:600;">${st.label}</td>
-        <td>${s.fornecedorNome || '—'}</td>
-        <td style="white-space:nowrap;">${s.fornecedorNome ? fmt(s.valor) : '—'}</td>
-        <td style="white-space:nowrap;"><div style="display:flex;gap:6px;flex-wrap:wrap;">${acoes.join('')}</div></td>
+        <td><b>${s.codigo || '—'}</b>${sub(s.evento || '—')}</td>
+        <td>${fmtData(s.dataEvento)}${sub(horario)}</td>
+        <td>${s.local || '—'}${s.endereco ? sub(s.endereco) : ''}${s.casa ? sub('🏠 ' + s.casa) : ''}</td>
+        <td>${s.qtdPessoas || '—'}${sub(s.temMenores ? '🧒 com menores' : 'sem menores')}</td>
+        <td>${s.solicitanteNome || '—'}${s.solicitanteContato ? sub(s.solicitanteContato) : ''}${s.grupo ? sub('Grupo: ' + s.grupo) : ''}</td>
+        <td>${s.servico || '—'}${s.obs ? sub(s.obs) : ''}${(s.turnos && s.turnos.length) ? `<div style="margin-top:6px;font-size:11.5px;line-height:1.5;"><b>Escala:</b><br>${segResumoTurnos(s.turnos).map(_segEsc).join('<br>')}</div>` : ''}</td>
+        <td style="color:${st.cor};font-weight:600;">${st.label}${s.fornecedorNome ? `<div style="font-weight:400;color:var(--text);">${s.fornecedorNome}</div>${sub(fmt(s.valor))}` : ''}</td>
+        <td><div style="display:flex;gap:6px;flex-wrap:wrap;">${acoes.join('')}</div></td>
       </tr>`;
     }).join('');
 
-    wrap.innerHTML = `<div class="table-wrap"><table class="tbl-cards">
+    wrap.innerHTML = `<div class="table-wrap"><table class="tbl-cards seg-table">
       <thead><tr>${SEG_COLUNAS.map(c => `<th>${c}</th>`).join('')}</tr></thead>
       <tbody>${linhas}</tbody>
     </table></div>` + paginacaoHTML(pag, 'segGoToPage');
