@@ -2286,7 +2286,7 @@ window.finSaldoSetTab = finSaldoSetTab;
         await finCarregarDados();
         if (typeof finCarregarNFs === 'function') await finCarregarNFs();
       } else if (typeof spgCarregar === 'function' && typeof _spgEstado !== 'undefined') {
-        for (const [pg, k] of [['sup-sol-pagamento', 'sup'], ['pas-sol-pagamento', 'pas'], ['var-sol-pagamento', 'var']]) {
+        for (const [pg, k] of [['sup-sol-pagamento', 'sup'], ['pas-sol-pagamento', 'pas'], ['var-sol-pagamento', 'var'], ['seg-sol-pagamento', 'seg']]) {
           if (ativa(pg) && !(_spgEstado[k] && _spgEstado[k].sel && _spgEstado[k].sel.size)) await spgCarregar(k);   // não limpa seleção em andamento
         }
       }

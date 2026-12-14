@@ -1375,3 +1375,11 @@ table { min-width: 0 !important; }
 @media (max-width: 1100px) {
   .pag-table th:nth-child(9), .pag-table td:nth-child(9) { display: none; }   /* Lançado SP (a 1ª coluna é o checkbox; Casa e Mês/Ano ficam sempre) */
 }
+
+/* ══ Todas as tabelas: o conteúdo quebra de linha em vez de estourar a largura da tela (sem barra de rolagem lateral) ══ */
+@media (max-width: 1600px) {
+  .table-wrap td { white-space: normal !important; overflow-wrap: anywhere; }
+  .table-wrap th { white-space: normal; }
+  .table-wrap { overflow-x: auto; }   /* só rola de lado se, mesmo quebrando, ainda não couber */
+}
+.tbl-cards td[data-label="Ações"]::before { content: none; }

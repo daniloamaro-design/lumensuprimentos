@@ -40,14 +40,22 @@ _SPG.var = {
   nf: true, nfNoLancamento: true,
   linha: l => [l.pedidoRef || '—', l.fornecedor || '—', l.destinatario || '—', vencBR(l.vencimentoStr) || '—'],
 };
+// Segurança: lançamentos criados ao contratar a escala (js/25-seguranca.js) nascem aguardando solicitação. Categoria e centro de custo escolhidos aqui, como em Suprimentos.
+_SPG.seg = {
+  modulo: 'seguranca', pagina: 'seg-sol-pagamento', titulo: '📨 Solicitar Pagamento — Segurança',
+  sub: 'Contratações de segurança cujo pagamento ainda não foi solicitado. Depois de solicitado, o lançamento segue para o Financeiro.',
+  colunas: ['Código', 'Fornecedor', 'Evento', 'Categoria (Conta Azul) *', 'Centro de custo *', 'Vencimento', 'Valor'],
+  editaveis: true,
+  linha: l => [l.pedidoRef || '—', l.fornecedor || '—', l.destinatario || '—', vencBR(l.vencimentoStr) || '—'],
+};
 const _spgListas = { categorias: [], centros: [] };
 const _spgNovoEstado = extra => Object.assign({ lista: [], sel: new Set(), fForn: [], fCasa: [], busca: '', ordem: null }, extra || {});
-const _spgEstado = { sup: _spgNovoEstado({ filtroNF: 'todos' }), pas: _spgNovoEstado(), var: _spgNovoEstado({ filtroNF: 'todos' }) };
+const _spgEstado = { sup: _spgNovoEstado({ filtroNF: 'todos' }), pas: _spgNovoEstado(), var: _spgNovoEstado({ filtroNF: 'todos' }), seg: _spgNovoEstado() };
 // Colunas que dá para ordenar clicando no título (rótulo da coluna → valor usado na ordenação).
 const _spgOrdenaveis = {
   'Pedido': (k, l) => l.pedidoRef, 'Código': (k, l) => l.pedidoRef,
   'Fornecedor': (k, l) => l.fornecedor, 'Agência': (k, l) => l.fornecedor,
-  'Casa / Destinatário': (k, l) => l.destinatario, 'Setor': (k, l) => l.destinatario,
+  'Casa / Destinatário': (k, l) => l.destinatario, 'Evento': (k, l) => l.destinatario, 'Setor': (k, l) => l.destinatario,
   'Passageiro': (k, l) => _SPG[k].linha(l)[1],
   'Vencimento': (k, l) => l.vencimentoStr || '9999',
   'Valor': (k, l) => Number(l.valor) || 0,
@@ -85,6 +93,7 @@ function _spgRotuloMs(k, campo) {
   const a = _spgEstado[k][campo] || [];
   let [todos, un] = _spgRotulos[campo];
   if (campo === 'fCasa' && k === 'var') { todos = 'Todos os setores'; un = 'setor(es)'; }
+  if (campo === 'fCasa' && k === 'seg') { todos = 'Todos os eventos'; un = 'evento(s)'; }
   return a.length === 0 ? todos : (a.length === 1 ? a[0] : `${a.length} ${un}`);
 }
 function _spgPopularFiltros(k) {
@@ -154,7 +163,7 @@ function _spgMontarPaginas() {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
         <details class="spg-ms" id="spg-${k}-f-forn" style="position:relative;"><summary class="form-select" style="cursor:pointer;list-style:none;min-width:190px;font-size:12px;padding:5px 10px;">Todos os fornecedores</summary><div class="spg-ms-lista" style="position:absolute;z-index:50;top:100%;left:0;margin-top:2px;min-width:100%;max-height:300px;overflow:auto;background:var(--bg-card,var(--bg,#fff));border:1px solid var(--border,#888);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);"></div></details>
-        ${k === 'pas' ? '' : `<details class="spg-ms" id="spg-${k}-f-casa" style="position:relative;"><summary class="form-select" style="cursor:pointer;list-style:none;min-width:170px;font-size:12px;padding:5px 10px;">${k === 'var' ? 'Todos os setores' : 'Todas as casas'}</summary><div class="spg-ms-lista" style="position:absolute;z-index:50;top:100%;left:0;margin-top:2px;min-width:100%;max-height:300px;overflow:auto;background:var(--bg-card,var(--bg,#fff));border:1px solid var(--border,#888);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);"></div></details>`}
+        ${k === 'pas' ? '' : `<details class="spg-ms" id="spg-${k}-f-casa" style="position:relative;"><summary class="form-select" style="cursor:pointer;list-style:none;min-width:170px;font-size:12px;padding:5px 10px;">${k === 'var' ? 'Todos os setores' : k === 'seg' ? 'Todos os eventos' : 'Todas as casas'}</summary><div class="spg-ms-lista" style="position:absolute;z-index:50;top:100%;left:0;margin-top:2px;min-width:100%;max-height:300px;overflow:auto;background:var(--bg-card,var(--bg,#fff));border:1px solid var(--border,#888);border-radius:8px;padding:8px;box-shadow:0 6px 20px rgba(0,0,0,.35);"></div></details>`}
         <input class="form-input" id="spg-${k}-f-busca" placeholder="🔍 Buscar pedido ou fornecedor…" oninput="spgFiltro('${k}','busca',this.value)" style="width:auto;min-width:210px;font-size:12px;padding:5px 10px;">
         <button class="btn btn-outline btn-sm" onclick="spgLimparFiltros('${k}')">✖ Limpar filtros</button>
         <span style="font-size:11px;color:var(--text-muted);">Clique no título de uma coluna para ordenar (A→Z / Z→A).</span>
@@ -234,6 +243,7 @@ async function _spgCarregarNF(lista, cfg) {
 }
 window.loadSupSolPagamento = () => spgCarregar('sup');
 window.loadPasSolPagamento = () => spgCarregar('pas');
+window.loadSegSolPagamento = () => spgCarregar('seg');
 
 // Carrega as listas de Gerenciar Categorias / Gerenciar Centro de Custo e sugere o valor
 // de cada linha (categoria pela categoria do pedido; centro de custo pelo do pedido).

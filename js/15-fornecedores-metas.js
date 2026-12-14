@@ -865,7 +865,7 @@ function _syncFinanceiroLancar(args) {
   atual.finally(() => { if (_syncLancFila[k] === atual) delete _syncLancFila[k]; });
   return atual;
 }
-async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornecedorId, classificacao, destinatario, valor, pago, valorPago, modulo, dataRef, vencimentoStr, obs }) {
+async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornecedorId, classificacao, destinatario, valor, pago, valorPago, modulo, dataRef, vencimentoStr, obs, aguardaSolicitacao }) {
   if (!pedidoRef || !(Number(valor) > 0)) return;
   valor = Math.round(Number(valor) * 100) / 100;   // centavos exatos (evita 399,80000000000007)
   try {
@@ -921,6 +921,7 @@ async function _syncFinanceiroLancarUm({ pedidoRef, pedidoId, fornecedor, fornec
       mes: MESES_PT[ref.getMonth()], ano: ref.getFullYear(), dataCompraSerial: ref.getTime(),
       valor: Number(valor), pago: pago || '', valorPago: Number(valorPago) || 0,
       pedidoRef, pedidoId: pedidoId || '', modulo,
+      ...(aguardaSolicitacao ? { aguardaSolicitacao: true } : {}),   // nasce na fila "Solicitar Pagamento" do módulo (Segurança)
       ...(vencimentoStr ? { vencimentoStr, ...(_serialDeIso(vencimentoStr) ? { vencimentoSerial: _serialDeIso(vencimentoStr) } : {}) } : {}),
       obs: obs || `Lançado automaticamente — ${pedidoRef}`,
       createdAt: firebase.firestore.FieldValue.serverTimestamp(),

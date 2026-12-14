@@ -279,10 +279,12 @@ async function segCarregarLista() {
       </tr>`;
     }).join('');
 
-    wrap.innerHTML = `<div class="table-wrap" style="overflow-x:auto;"><table>
+    wrap.innerHTML = `<div class="table-wrap"><table class="tbl-cards">
       <thead><tr>${SEG_COLUNAS.map(c => `<th>${c}</th>`).join('')}</tr></thead>
       <tbody>${linhas}</tbody>
     </table></div>` + paginacaoHTML(pag, 'segGoToPage');
+    // Em telas menores a lista vira cartões (css .tbl-cards): cada célula leva o nome da coluna.
+    wrap.querySelectorAll('tbody tr').forEach(tr => tr.querySelectorAll('td').forEach((td, i) => { if (SEG_COLUNAS[i]) td.setAttribute('data-label', SEG_COLUNAS[i]); }));
   } catch (e) {
     wrap.innerHTML = `<div style="color:var(--danger);padding:20px;text-align:center;">Erro: ${e.message}</div>`;
   }
@@ -463,9 +465,9 @@ async function segSalvarContratacao() {
       fornecedor: fornecedorNome, fornecedorId,
       classificacao: 'Segurança', destinatario: s.evento,
       valor, pago: '', valorPago: 0,
-      modulo: 'seguranca', dataRef: s.dataEvento,
+      modulo: 'seguranca', dataRef: s.dataEvento, aguardaSolicitacao: true,
     });
-    showToast('✅ Contratação registrada! O pagamento é feito no Financeiro.');
+    showToast('✅ Contratação registrada! Agora solicite o pagamento em Segurança → Solicitar Pagamento.');
     segFecharContratar();
     segCarregarLista();
   } catch (e) {
@@ -506,7 +508,7 @@ async function segSalvarContratacaoTurnos(s) {
         fornecedor: p.fornecedorNome, fornecedorId: p.fornecedorId,
         classificacao: 'Segurança', destinatario: s.evento,
         valor: p.valor, pago: '', valorPago: 0,
-        modulo: 'seguranca', dataRef: s.dataEvento,
+        modulo: 'seguranca', dataRef: s.dataEvento, aguardaSolicitacao: true,
       });
     }
     let naoRemovidas = 0;
