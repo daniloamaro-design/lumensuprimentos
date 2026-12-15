@@ -90,7 +90,7 @@ async function apfdCarregar() {
       const quando = _apfdData(q.approvedAt) || _apfdData(q.coordenadorEm);
       const cats = (o.categories || []).map(c => (typeof CATEGORIAS !== 'undefined' && CATEGORIAS[c]) ? CATEGORIAS[c].nome : c).join(', ');
       return { forn: q.fornecedorNome || '—', pedido: o.code || q.orderId || '', pedidoId: q.orderId, casa: o.house || '', cats,
-        valor: _apfdValor(q, o), liberado: q.statusGerente === 'aprovado', quando };
+        valor: _apfdValor(q, o), liberado: q.statusGerente === 'aprovado' || (!!o.status && o.status !== 'andamento' && o.status !== 'cancelado'), quando };   // pedido que já seguiu (liberado/concluído) não está mais aguardando o gerente, mesmo que o status da cotação tenha ficado 'pendente' (caminho antigo)
     });
     const sel = document.getElementById('apfd-forn'), atual = sel.value;
     const forns = [...new Set(_apfdLinhas.map(l => l.forn))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
