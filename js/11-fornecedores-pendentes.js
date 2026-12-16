@@ -568,6 +568,10 @@ async function initOrcPendentes() {
     opcPedidos = pedidosSnap.docs.map(d => ({ id: d.id, ...d.data() }));
 
     if (opcPedidos.length === 0) {
+      // Sem pedido em andamento: limpa também os totais por fornecedor/categoria, os filtros e a bolinha do menu
+      // (antes ficavam com os valores do último pedido que estava na tela).
+      ['opc-totais', 'opc-filtros', 'opc-totais-forn', 'opc-totais-cat'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+      ['badge-orc-pendentes', 'badge-orc-pendentes2'].forEach(bid => { const el = document.getElementById(bid); if (el) el.classList.add('hidden'); });
       opcResultados.dataset.loaded = '1';
       opcResultados.innerHTML =
         '<div class="empty-state"><div class="empty-state-icon">✅</div>' +
@@ -578,10 +582,14 @@ async function initOrcPendentes() {
     // 2. Busca todas as cotações e os preços de referência (Preços por
     // Cidade) de uma vez -- usados no comparativo item-a-item pra saber se
     // a cotação atual está mais cara/barata que a última compra registrada.
-    const [cotacoesSnap, pricesSnap] = await Promise.all([
-      db.collection('quotations').orderBy('valor', 'asc').get(),
+    // Cotações só dos pedidos em andamento (em blocos de 10), em vez de baixar a tabela inteira a cada atualização.
+    const idsPend = opcPedidos.map(p => p.id), blocos = [];
+    for (let i = 0; i < idsPend.length; i += 10) blocos.push(idsPend.slice(i, i + 10));
+    const [cotBlocos, pricesSnap] = await Promise.all([
+      Promise.all(blocos.map(b => db.collection('quotations').where('orderId', 'in', b).get())),
       db.collection('prices').get(),
     ]);
+    const cotacoesSnap = { docs: cotBlocos.flatMap(sn => sn.docs).sort((a, b) => (parseFloat(a.data().valor) || 0) - (parseFloat(b.data().valor) || 0)) };
     opcPrecos = {};
     pricesSnap.docs.forEach(d => {
       const p = d.data();
