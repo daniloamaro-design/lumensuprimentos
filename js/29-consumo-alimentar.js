@@ -100,10 +100,10 @@ window.caTrocarCasa = caTrocarCasa;
 
 function caAba(aba) {
   _ca.aba = aba;
-  const abas = [['consumo', '📋 Consumo por refeição'], ['cardapio', '🥩 Proteínas da semana'], ['baixa', '📦 Baixa de estoque'], ['compras', '🛒 Compras sugeridas'], ['auditoria', '🔍 Auditoria'], ['historico', '📈 Previsto × Real']];
+  const abas = [...(_caPodeFolha() ? [['folha', '📝 Folha semanal']] : []), ['consumo', '📋 Consumo por refeição'], ['cardapio', '🥩 Proteínas da semana'], ['baixa', '📦 Baixa de estoque'], ['compras', '🛒 Compras sugeridas'], ['auditoria', '🔍 Auditoria'], ['historico', '📈 Previsto × Real']];
   document.getElementById('ca-abas').innerHTML = abas.map(([k, n]) =>
     `<button class="btn ${k === aba ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="caAba('${k}')">${n}</button>`).join('');
-  ({ consumo: _caRenderConsumo, cardapio: _caRenderCardapio, baixa: _caRenderBaixa, compras: _caRenderCompras, auditoria: _caRenderAuditoria, historico: _caRenderHistorico })[aba]();
+  ({ folha: _caRenderFolha, consumo: _caRenderConsumo, cardapio: _caRenderCardapio, baixa: _caRenderBaixa, compras: _caRenderCompras, auditoria: _caRenderAuditoria, historico: _caRenderHistorico })[aba]();
 }
 window.caAba = caAba;
 
@@ -277,6 +277,153 @@ async function caCopiarCardapio() {
   showToast('📋 Copiado. Ajuste o que precisar e clique em Salvar (aqui e em "Consumo por refeição").');
 }
 window.caCopiarCardapio = caCopiarCardapio;
+
+// ── Aba: folha semanal (espelho da folha de papel "Consumo Alimentar — registro diário") ──
+// Digita-se exatamente o que está na folha de cada dia; o sistema calcula as médias e aplica ao plano da casa.
+// Tabela consumo_folhas (migration 060). Só administrador preenche.
+const _CA_PERFIL_FOLHA = ['admin'];
+const _caPodeFolha = () => _CA_PERFIL_FOLHA.includes(currentUserData?.role || '');
+const _caSegunda = iso => { const d = _caDiaDe(iso); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return _caIso(d); };
+const _caSomaDias = (iso, n) => { const d = _caDiaDe(iso); d.setDate(d.getDate() + n); return _caIso(d); };
+const _caCurto = { cafe: 'Café', merendaManha: 'Merenda manhã', almoco: 'Almoço', merendaTarde: 'Merenda tarde', janta: 'Janta', ceia: 'Ceia' };
+const _caValTxt = v => (v ? String(v).replace('.', ',') : '');
+const _caFolhaVazia = semana => { const dias = {}; _CA_DIAS.forEach(d => { dias[d.k] = { pessoas: 0, cereais: {}, proteinas: {} }; }); return { semana, dias }; };
+const _caDiaUsado = d => !!d && (d.pessoas > 0 || [d.cereais, d.proteinas].some(g => Object.values(g || {}).some(m => Object.values(m || {}).some(q => q > 0))));
+
+async function _caFolhaCarregar(semana) {
+  const snap = await db.collection('consumo_folhas').where('house', '==', _ca.house).get();
+  _ca.folhasLista = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.semanaInicio).localeCompare(String(a.semanaInicio)));
+  const ex = _ca.folhasLista.find(f => String(f.semanaInicio).slice(0, 10) === semana);
+  _ca.folhaId = ex ? ex.id : null;
+  const f = _caFolhaVazia(semana);
+  if (ex && ex.dias) _CA_DIAS.forEach(d => { const x = ex.dias[d.k]; if (x) f.dias[d.k] = { pessoas: Number(x.pessoas) || 0, cereais: x.cereais || {}, proteinas: x.proteinas || {} }; });
+  _ca.folha = f;
+}
+
+async function _caRenderFolha() {
+  const box = document.getElementById('ca-aba');
+  if (!_caPodeFolha()) { box.innerHTML = '<div class="cardapio-card cardapio-empty">Só o administrador preenche a folha semanal.</div>'; return; }
+  box.innerHTML = '<div class="cardapio-card">Carregando…</div>';
+  const semana = _ca.folhaSemana || _caSegunda(_caIso(new Date()));
+  _ca.folhaSemana = semana;
+  try { await _caFolhaCarregar(semana); } catch (e) { box.innerHTML = `<div class="cardapio-card" style="color:var(--danger);">Erro ao carregar a folha: ${_caEsc(e.message)}. Se a tabela ainda não existe, rode a migration 060 no Supabase.</div>`; return; }
+  _caFolhaDesenhar();
+}
+
+function _caFolhaDesenhar() {
+  const f = _ca.folha, dia = _ca.folhaDia || 'seg', dd = f.dias[dia];
+  const th = 'padding:6px 4px;font-size:10.5px;text-transform:uppercase;color:var(--text-muted);text-align:center;border-bottom:1px solid var(--border);';
+  const abas = _CA_DIAS.map((d, i) => `<button class="btn ${d.k === dia ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="caFolhaDia('${d.k}')">${_caDiaUsado(f.dias[d.k]) ? '✓ ' : ''}Dia ${i + 1} · ${d.n.slice(0, 3)} ${_caDataBR(_caSomaDias(f.semana, i)).slice(0, 5)}</button>`).join('');
+  const cab = _CA_REFEICOES.map(r => `<th style="${th}">${_caCurto[r.k]}<br><span style="text-transform:none;">${r.h}</span></th>`).join('');
+  const grade = (catKey, tipo) => _caProdutos(catKey).map(p => {
+    const m = (tipo === 'c' ? dd.cereais : dd.proteinas)[p.key] || {};
+    const cels = _CA_REFEICOES.map(r => `<td style="padding:2px;"><input class="cardapio-input" style="width:62px;" inputmode="decimal" value="${_caValTxt(m[r.k])}" oninput="caFolhaSet('${tipo}','${p.key}','${r.k}',this.value)"></td>`).join('');
+    return `<tr style="border-top:1px solid var(--border);"><td style="padding:4px 8px;font-size:13px;">${_caEsc(p.nome)}</td><td style="text-align:center;font-size:11.5px;color:var(--text-muted);">${_caEsc(p.unidade)}</td>${cels}</tr>`;
+  }).join('');
+  const semanas = (_ca.folhasLista || []).slice(0, 8).map(x => { const s = String(x.semanaInicio).slice(0, 10); return `<button class="btn ${s === f.semana ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="caFolhaSemana('${s}')">${_caDataBR(s).slice(0, 5)}</button>`; }).join(' ');
+  document.getElementById('ca-aba').innerHTML = `
+    <div class="cardapio-card">
+      <div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;">
+        <div><label class="form-label">Semana de (segunda-feira)</label><input type="date" class="cardapio-input" style="width:160px;" value="${f.semana}" onchange="caFolhaSemana(this.value)"></div>
+        <div style="font-size:13px;color:var(--text-muted);">${_caDataBR(f.semana)} a ${_caDataBR(_caSomaDias(f.semana, 6))}</div>
+        <button class="btn btn-primary btn-sm" onclick="caFolhaSalvar()">💾 Salvar folha</button>
+      </div>
+      ${semanas ? `<div style="margin-top:10px;font-size:12px;color:var(--text-muted);">Semanas salvas: ${semanas}</div>` : ''}
+      <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">Digite o que está escrito na folha de papel de cada dia (traço "—" = deixe em branco). Cereais e proteínas na unidade do item. O sistema calcula as médias abaixo.</div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${abas}</div>
+    <div class="cardapio-card">
+      <label class="form-label">Nº de pessoas que comeram neste dia</label>
+      <input class="cardapio-input" style="width:100px;" inputmode="numeric" value="${dd.pessoas || ''}" oninput="caFolhaPessoas(this.value)">
+    </div>
+    <div class="cardapio-card" style="overflow-x:auto;"><h3>🌾 Cereais — consumido em cada refeição</h3>
+      <table style="border-collapse:collapse;"><thead><tr><th style="${th}text-align:left;">Item</th><th style="${th}">Unid.</th>${cab}</tr></thead><tbody>${grade('cereal', 'c')}</tbody></table></div>
+    <div class="cardapio-card" style="overflow-x:auto;"><h3>🥩 Proteínas — consumido em cada refeição</h3>
+      <table style="border-collapse:collapse;"><thead><tr><th style="${th}text-align:left;">Item</th><th style="${th}">Unid.</th>${cab}</tr></thead><tbody>${grade('proteina', 'p')}</tbody></table></div>
+    <div id="ca-folha-resumo"></div>`;
+  _caFolhaResumo();
+}
+
+function caFolhaSet(tipo, key, ref, v) {
+  const dd = _ca.folha.dias[_ca.folhaDia || 'seg'], grupo = tipo === 'c' ? dd.cereais : dd.proteinas, q = _caNum(v);
+  if (q > 0) (grupo[key] = grupo[key] || {})[ref] = q;
+  else if (grupo[key]) { delete grupo[key][ref]; if (!Object.keys(grupo[key]).length) delete grupo[key]; }
+  _caFolhaResumo();
+}
+function caFolhaPessoas(v) { _ca.folha.dias[_ca.folhaDia || 'seg'].pessoas = parseInt(v) || 0; _caFolhaResumo(); }
+function caFolhaDia(k) { _ca.folhaDia = k; _caFolhaDesenhar(); }
+async function caFolhaSemana(iso) {
+  if (!iso) return;
+  _ca.folhaSemana = _caSegunda(iso); _ca.folhaDia = 'seg';
+  await _caRenderFolha();
+}
+
+// Médias: soma dos dias preenchidos ÷ nº de dias preenchidos. Proteínas: total da semana (se faltarem dias, projeta para 7).
+function _caFolhaCalc() {
+  const usados = _CA_DIAS.map(d => _ca.folha.dias[d.k]).filter(_caDiaUsado), n = usados.length;
+  const out = { n, pessoas: 0, cereais: {}, proteinas: {}, totalProt: 0 };
+  if (!n) return out;
+  out.pessoas = usados.reduce((s, d) => s + (d.pessoas || 0), 0) / n;
+  const soma = {}, prot = {};
+  usados.forEach(d => {
+    Object.entries(d.cereais || {}).forEach(([k, m]) => _CA_REFEICOES.forEach(r => { if (m[r.k] > 0) (soma[k] = soma[k] || {})[r.k] = ((soma[k] || {})[r.k] || 0) + m[r.k]; }));
+    Object.entries(d.proteinas || {}).forEach(([k, m]) => { const t = _CA_REFEICOES.reduce((s, r) => s + (m[r.k] || 0), 0); if (t > 0) prot[k] = (prot[k] || 0) + t; });
+  });
+  Object.entries(soma).forEach(([k, m]) => { out.cereais[k] = {}; Object.entries(m).forEach(([r, v]) => { out.cereais[k][r] = Math.round(v / n * 1000) / 1000; }); });
+  Object.entries(prot).forEach(([k, t]) => { out.proteinas[k] = Math.round(t / n * 7 * 1000) / 1000; });
+  out.totalProt = Math.round(Object.values(out.proteinas).reduce((s, v) => s + v, 0) * 1000) / 1000;
+  out.protBruta = prot;
+  return out;
+}
+
+function _caFolhaResumo() {
+  const el = document.getElementById('ca-folha-resumo'); if (!el) return;
+  const c = _caFolhaCalc();
+  if (!c.n) { el.innerHTML = '<div class="cardapio-card cardapio-empty">Preencha pelo menos um dia para ver as médias.</div>'; return; }
+  const th = 'padding:6px 4px;font-size:10.5px;text-transform:uppercase;color:var(--text-muted);text-align:center;border-bottom:1px solid var(--border);';
+  const cab = _CA_REFEICOES.map(r => `<th style="${th}">${_caCurto[r.k]}</th>`).join('');
+  const lc = Object.keys(c.cereais).sort((a, b) => _caInfoProduto(a).nome.localeCompare(_caInfoProduto(b).nome, 'pt-BR')).map(k => {
+    const m = c.cereais[k], tot = _CA_REFEICOES.reduce((s, r) => s + (m[r.k] || 0), 0);
+    return `<tr style="border-top:1px solid var(--border);"><td style="padding:4px 8px;font-size:13px;">${_caEsc(_caInfoProduto(k).nome)}</td>${_CA_REFEICOES.map(r => `<td style="text-align:center;font-size:13px;">${m[r.k] ? _caFmt(m[r.k]) : ''}</td>`).join('')}<td style="text-align:right;font-weight:700;padding:0 8px;">${_caFmt(tot)}</td></tr>`;
+  }).join('');
+  const lp = Object.keys(c.proteinas).sort((a, b) => _caInfoProduto(a).nome.localeCompare(_caInfoProduto(b).nome, 'pt-BR')).map(k =>
+    `<tr style="border-top:1px solid var(--border);"><td style="padding:4px 8px;font-size:13px;">${_caEsc(_caInfoProduto(k).nome)}</td><td style="text-align:right;">${_caFmt(c.protBruta[k])}</td><td style="text-align:right;font-weight:700;padding:0 8px;">${_caFmt(c.proteinas[k])} ${_caEsc(_caInfoProduto(k).unidade)}</td></tr>`).join('');
+  el.innerHTML = `<div class="cardapio-card" style="border:1px solid var(--lumen,#3cc);">
+    <h3>📊 Médias calculadas (${c.n} de 7 dias preenchidos · média de ${_caFmt(c.pessoas, 1)} pessoas)</h3>
+    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${th}text-align:left;">Cereal (média por refeição)</th>${cab}<th style="${th}text-align:right;">Total/dia</th></tr></thead><tbody>${lc || '<tr><td colspan="8" class="cardapio-empty">Nenhum cereal preenchido.</td></tr>'}</tbody></table></div>
+    <div style="overflow-x:auto;margin-top:14px;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="${th}text-align:left;">Proteína</th><th style="${th}text-align:right;">Soma dos dias preenchidos</th><th style="${th}text-align:right;">Semana${c.n < 7 ? ' (projetada p/ 7 dias)' : ''}</th></tr></thead><tbody>${lp || '<tr><td colspan="3" class="cardapio-empty">Nenhuma proteína preenchida.</td></tr>'}</tbody></table>
+      ${lp ? `<div style="text-align:right;font-weight:700;margin-top:6px;">Total de proteínas na semana: ${_caFmt(c.totalProt)}</div>` : ''}</div>
+    <div class="cardapio-actions" style="margin-top:12px;"><button class="btn btn-primary" style="width:auto;" onclick="caFolhaAplicar()">✅ Aplicar ao plano da casa</button>
+      <span style="font-size:12px;color:var(--text-muted);margin-left:10px;">Preenche "Consumo por refeição" e "Proteínas da semana" com estas médias.</span></div></div>`;
+}
+
+async function caFolhaSalvar(silencioso) {
+  if (!_caPodeFolha()) return false;
+  const dados = { house: _ca.house, semanaInicio: _ca.folha.semana, dias: _ca.folha.dias, atualizadoPor: currentUserData?.name || '', atualizadoEm: new Date().toISOString() };
+  try {
+    if (_ca.folhaId) await db.collection('consumo_folhas').doc(_ca.folhaId).update(dados);
+    else { const r = await db.collection('consumo_folhas').add(dados); _ca.folhaId = r.id; }
+    if (!silencioso) { showToast('✅ Folha da semana salva.'); await _caRenderFolha(); }
+    return true;
+  } catch (e) { console.error(e); showToast('❌ Erro ao salvar a folha: ' + e.message + ' (a migration 060 já foi rodada?)'); return false; }
+}
+
+async function caFolhaAplicar() {
+  if (!_caPodeFolha()) return;
+  const c = _caFolhaCalc();
+  if (!c.n) { showToast('Preencha pelo menos um dia.'); return; }
+  const nCer = Object.keys(c.cereais).length, nProt = Object.keys(c.proteinas).length;
+  if (!confirm(`Aplicar ao plano de "${_ca.house}"?\n\n• Pessoas base: ${Math.round(c.pessoas) || '(não muda)'}\n• Cereais: ${nCer} item(ns) com a média por refeição (cereais que não aparecem na folha ficam como estão)\n• Proteínas da semana: ${nProt} item(ns), total ${_caFmt(c.totalProt)}${c.n < 7 ? `\n\n⚠️ Só ${c.n} de 7 dias preenchidos: as proteínas foram projetadas para 7 dias.` : ''}\n\nO que existe hoje de proteínas da semana será substituído.`)) return;
+  if (!(await caFolhaSalvar(true))) return;
+  const pl = _ca.plano;
+  Object.entries(c.cereais).forEach(([k, m]) => { pl.itens[k] = { ...m }; });
+  if (Math.round(c.pessoas) > 0) pl.pessoasBase = Math.round(c.pessoas);
+  pl.proteinasSemana = { total: c.totalProt, itens: { ...c.proteinas } };
+  pl.cardapio = {};
+  try { await _caGravarPlano(); showToast('✅ Plano da casa atualizado com as médias da folha.'); caAba('consumo'); }
+  catch (e) { console.error(e); showToast('❌ Erro ao aplicar: ' + e.message); }
+}
+Object.assign(window, { caFolhaSet, caFolhaPessoas, caFolhaDia, caFolhaSemana, caFolhaSalvar, caFolhaAplicar });
 
 // ── Aba 3: baixa de estoque ─────────────────────────────────────────────
 async function _caCarregarBaixas() {
