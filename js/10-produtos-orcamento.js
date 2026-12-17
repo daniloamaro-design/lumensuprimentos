@@ -573,8 +573,8 @@ async function calcularOrcamento() {
     if (!casa) { showToast('Selecione uma casa!'); setBtnLoading('btn-calc-orc', false); return; }
     const dados = await _carregarDadosOrcamento();
     const tipo = CASAS_TIPO[casa]?.tipo || (isCasaCE(casa) ? 'compra' : 'transferencia');
-    // Casas de fora do CE: mostra todos os produtos cadastrados, mesmo sem per capita (quantidade 0), para poder comprar.
-    const { city, pessoas, linhas, totalCasa } = _calcularLinhasCasa(casa, dias, dados.housePeople, dados.pcMap, dados.pricesMap, dados.stockMap, tipo !== 'compra');
+    // Orçamento detalhado de uma casa: mostra TODOS os produtos cadastrados, mesmo sem per capita (quantidade 0), para poder comprar.
+    const { city, pessoas, linhas, totalCasa } = _calcularLinhasCasa(casa, dias, dados.housePeople, dados.pcMap, dados.pricesMap, dados.stockMap, true);
     const result = { casa, tipo, city, pessoas, totalCasa, linhas,
       coordenador: CASAS_TIPO[casa]?.coordenador || '',
       pix:         CASAS_TIPO[casa]?.pix || '',
