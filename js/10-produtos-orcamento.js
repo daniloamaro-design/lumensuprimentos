@@ -504,7 +504,8 @@ async function _carregarDadosOrcamento() {
   return { housePeople, pcMap, pricesMap, stockMap };
 }
 
-function _calcularLinhasCasa(casa, dias, housePeople, pcMap, pricesMap, stockMap) {
+// mostrarTodos: lista também os produtos SEM per capita (quantidade 0), para a pessoa poder comprar mesmo assim (usado no orçamento detalhado das casas de fora do CE).
+function _calcularLinhasCasa(casa, dias, housePeople, pcMap, pricesMap, stockMap, mostrarTodos) {
   const city    = CASAS_CIDADES[casa] || '';
   const pessoas = housePeople[casa] || 0;
   const pc      = pcMap[casa] || JSON.parse(JSON.stringify(PERCAPITAS_PADRAO));
@@ -518,15 +519,17 @@ function _calcularLinhasCasa(casa, dias, housePeople, pcMap, pricesMap, stockMap
       const pcVal = (pc[catKey] && pc[catKey][p.id] !== undefined)
         ? pc[catKey][p.id]
         : (PERCAPITAS_PADRAO[catKey]?.[p.id] || 0);
-      if (pcVal <= 0) return;
+      if (pcVal <= 0 && !mostrarTodos) return;
 
       let necessario;
-      if (ITENS_HIGIENE_ESPECIAL.includes(p.id)) {
+      if (pcVal <= 0) {
+        necessario = 0;
+      } else if (ITENS_HIGIENE_ESPECIAL.includes(p.id)) {
         necessario = Math.ceil(pessoas * 1.25);
       } else {
         necessario = Math.ceil(dias * pessoas * pcVal);
       }
-      if (necessario <= 0) return;
+      if (necessario <= 0 && !mostrarTodos) return;
 
       const priceKey     = `${catKey}__${p.id}`;
       const estoqueAtual = Math.max(0, Math.round((stock[priceKey] || 0) * 100) / 100);
@@ -544,7 +547,7 @@ function _calcularLinhasCasa(casa, dias, housePeople, pcMap, pricesMap, stockMap
         // manter compatibilidade: qtd = aComprar para os campos editáveis
         qtd: aComprar, qtdOriginal: aComprar,
         unitPrice, unitPriceOriginal: unitPrice,
-        subtotal, removed: false
+        subtotal, removed: false, semPerCapita: pcVal <= 0
       });
     });
   });
@@ -569,8 +572,9 @@ async function calcularOrcamento() {
     const casa = document.getElementById('orc-casa-especifica').value;
     if (!casa) { showToast('Selecione uma casa!'); setBtnLoading('btn-calc-orc', false); return; }
     const dados = await _carregarDadosOrcamento();
-    const { city, pessoas, linhas, totalCasa } = _calcularLinhasCasa(casa, dias, dados.housePeople, dados.pcMap, dados.pricesMap, dados.stockMap);
     const tipo = CASAS_TIPO[casa]?.tipo || (isCasaCE(casa) ? 'compra' : 'transferencia');
+    // Casas de fora do CE: mostra todos os produtos cadastrados, mesmo sem per capita (quantidade 0), para poder comprar.
+    const { city, pessoas, linhas, totalCasa } = _calcularLinhasCasa(casa, dias, dados.housePeople, dados.pcMap, dados.pricesMap, dados.stockMap, tipo !== 'compra');
     const result = { casa, tipo, city, pessoas, totalCasa, linhas,
       coordenador: CASAS_TIPO[casa]?.coordenador || '',
       pix:         CASAS_TIPO[casa]?.pix || '',
@@ -667,7 +671,7 @@ function _renderOrcDetalhadoUI() {
       const parcial = !coberto && l.estoqueAtual > 0;
       const estCor  = coberto ? 'color:var(--ok);font-weight:700;' : parcial ? 'color:var(--warn);font-weight:700;' : 'color:var(--text-muted);';
       tableRows += `<tr class="${l.removed ? 'row-removed' : ''}" id="orc-row-${idx}">
-        <td style="font-size:13px;">${l.nome}</td>
+        <td style="font-size:13px;">${l.nome}${l.semPerCapita ? ' <span style="font-size:10px;color:var(--text-muted);border:1px solid var(--border);border-radius:8px;padding:1px 6px;" title="Sem per capita cadastrado: digite a quantidade em A Comprar se quiser comprar">sem per capita</span>' : ''}</td>
         <td style="font-size:11px;color:var(--text-muted);">${l.unidade}</td>
         <td class="td-right" style="color:var(--text-muted);font-size:12px;">${l.necessario}</td>
         <td class="td-right" style="font-size:12px;${estCor}">${l.estoqueAtual > 0 ? l.estoqueAtual.toFixed(1) : '—'}</td>
@@ -698,7 +702,7 @@ function _renderOrcDetalhadoUI() {
     });
   });
 
-  const semPreco = r.linhas.filter(l => !l.removed && l.unitPrice === 0).length;
+  const semPreco = r.linhas.filter(l => !l.removed && l.unitPrice === 0 && !(l.semPerCapita && !(l.qtd > 0))).length;
   const warnHtml = semPreco > 0
     ? `<div class="alert alert-warn visible" style="margin-bottom:12px;font-size:12px;">⚠️ ${semPreco} produto(s) sem preço — verifique em <strong>Preços por Cidade</strong>.</div>`
     : '';
@@ -823,7 +827,7 @@ async function finalizarOrcDetalhado() {
   try {
     const de  = document.getElementById('orc-de').value;
     const ate = document.getElementById('orc-ate').value;
-    const linhasAtivas = orcDetalheData.linhas.filter(l => !l.removed);
+    const linhasAtivas = orcDetalheData.linhas.filter(l => !l.removed && !(l.semPerCapita && !(l.qtd > 0)));
     const total = linhasAtivas.reduce((s, l) => s + (l.qtd * l.unitPrice), 0);
     const nome = (typeof currentUserData !== 'undefined' && currentUserData?.name) || null;
     const code = 'ORC-' + new Date().toISOString().slice(0,10).replace(/-/g,'') + '-' + Math.random().toString(36).slice(2,5).toUpperCase();
@@ -879,7 +883,7 @@ function exportOrcDetalhadoPDF() {
 
   let y = 40;
   let totalFinal = 0;
-  const linhasAtivas = r.linhas.filter(l => !l.removed);
+  const linhasAtivas = r.linhas.filter(l => !l.removed && !(l.semPerCapita && !(l.qtd > 0)));
 
   // Agrupa por categoria
   const porCat = {};
