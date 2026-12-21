@@ -336,9 +336,9 @@ function _caFolhaDesenhar() {
       <label class="form-label">Nº de pessoas que comeram neste dia</label>
       <input class="cardapio-input" style="width:100px;" inputmode="numeric" value="${dd.pessoas || ''}" oninput="caFolhaPessoas(this.value)">
     </div>
-    <div class="cardapio-card" style="overflow-x:auto;"><h3>🌾 Cereais — consumido em cada refeição</h3>
+    <div class="cardapio-card ca-folha-card"><h3>🌾 Cereais — consumido em cada refeição</h3>
       <table style="border-collapse:collapse;"><thead><tr><th style="${th}text-align:left;">Item</th><th style="${th}">Unid.</th>${cab}</tr></thead><tbody>${grade('cereal', 'c')}</tbody></table></div>
-    <div class="cardapio-card" style="overflow-x:auto;"><h3>🥩 Proteínas — consumido em cada refeição</h3>
+    <div class="cardapio-card ca-folha-card"><h3>🥩 Proteínas — consumido em cada refeição</h3>
       <table style="border-collapse:collapse;"><thead><tr><th style="${th}text-align:left;">Item</th><th style="${th}">Unid.</th>${cab}</tr></thead><tbody>${grade('proteina', 'p')}</tbody></table></div>
     <div id="ca-folha-resumo"></div>`;
   _caFolhaResumo();

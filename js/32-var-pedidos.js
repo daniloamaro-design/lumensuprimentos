@@ -166,6 +166,8 @@ async function _vcCriarLancamentos(g, porForn) {
     }
     const ja = await db.collection('compras_financeiro').where('pedidoRef', '==', ref).limit(1).get();
     if (!ja.empty) continue;
+    const jaParc = await db.collection('compras_financeiro').where('pedidoRef', '==', ref + '-P1').limit(1).get();   // pedido já parcelado em Solicitar Pagamento
+    if (!jaParc.empty) continue;
     await db.collection('compras_financeiro').add({
       fornecedor: forn, fornecedorId: sup ? sup.id : '', classificacao: 'Variedades', catKey: '', destinatario: setor,
       mes: MESES_PT[hoje.getMonth()], ano: hoje.getFullYear(), dataCompraSerial: hoje.getTime(), vencimentoStr: venc, valor,

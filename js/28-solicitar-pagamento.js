@@ -339,8 +339,9 @@ function _spgNfBadge(l) {
   if (l._temNF) {
     let html = `<a href="${l._nfProprio ? '#' : frtEsc(l._nfUrl)}" ${l._nfProprio ? `onclick="event.preventDefault();verArquivoPedido('${frtEsc(l._nfUrl)}')"` : 'target="_blank" rel="noopener"'} title="${frtEsc(l._nfName || 'Ver NF')}" style="color:var(--ok,#16a34a);font-weight:700;white-space:nowrap;text-decoration:none;">📄 Ver NF</a>`;
     if (l._nfValor > 0) {
-      const dif = Math.abs(l._nfValor - (Number(l.valor) || 0)) >= 0.01;
-      html += `<div style="font-size:11px;margin-top:2px;${dif ? 'color:var(--danger,#dc2626);font-weight:700;' : 'color:var(--text-muted);'}" ${dif ? `title="Valor da NF (${frtBRL(l._nfValor)}) diferente do valor do lançamento (${frtBRL(l.valor)})"` : ''}>${dif ? '⚠️ ' : ''}NF ${frtBRL(l._nfValor)}${dif ? ' ≠ ' + frtBRL(l.valor) : ''}</div>`;
+      const baseNF = l.parcelaTotal > 1 ? (Number(l.valorTotalPedido) || Number(l.valor) || 0) : (Number(l.valor) || 0);
+      const dif = Math.abs(l._nfValor - baseNF) >= 0.01;
+      html += `<div style="font-size:11px;margin-top:2px;${dif ? 'color:var(--danger,#dc2626);font-weight:700;' : 'color:var(--text-muted);'}" ${dif ? `title="Valor da NF (${frtBRL(l._nfValor)}) diferente do valor do lançamento (${frtBRL(baseNF)})"` : ''}>${dif ? '⚠️ ' : ''}NF ${frtBRL(l._nfValor)}${dif ? ' ≠ ' + frtBRL(baseNF) : ''}</div>`;
     }
     return html;
   }
@@ -422,17 +423,17 @@ function spgRenderizar(k) {
   } else {
     const podeExcluirLinha = ['admin', 'coordenador'].includes(currentUserData?.role);
     // Possível duplicado: mais de um lançamento do mesmo pedido, mesmo fornecedor e mesmo valor
-    const chaveDup = l => `${l.pedidoId || l.pedidoRef}|${String(l.fornecedor || '').trim().toLowerCase()}|${(Math.round((Number(l.valor) || 0) * 100) / 100).toFixed(2)}`;
+    const chaveDup = l => `${l.pedidoId || l.pedidoRef}|${String(l.fornecedor || '').trim().toLowerCase()}|${(Math.round((Number(l.valor) || 0) * 100) / 100).toFixed(2)}|${l.parcelaNum || ''}`;
     const contDup = {}; st.lista.forEach(l => { if (l.pedidoId) contDup[chaveDup(l)] = (contDup[chaveDup(l)] || 0) + 1; });
     tb.innerHTML = vis.map(l => {
       const cel = c.linha(l);
       return `<tr>
         <td><input type="checkbox" ${st.sel.has(l.id) ? 'checked' : ''} onchange="spgToggle('${k}','${l.id}',this.checked)"></td>
         ${c.nf ? `<td>${_spgNfBadge(l)}</td>` : ''}
-        ${cel.slice(0, 3).map((v, i) => `<td>${frtEsc(v)}${i === 0 && l.pedidoId && contDup[chaveDup(l)] > 1 ? '<div style="font-size:10.5px;color:var(--danger,#dc2626);font-weight:700;" title="Há outro lançamento do mesmo pedido, mesmo fornecedor e mesmo valor">⚠ possível duplicado</div>' : ''}${i === 0 && (k === 'sup' || k === 'var') && l.pedidoId ? ` <button class="btn btn-secondary btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgVerPedido('${k}','${l.pedidoId}')" title="Abrir o pedido numa janela, sem sair desta aba">👁 Ver</button>` : ''}${i === 0 && podeExcluirLinha ? ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;color:var(--danger,#dc2626);" onclick="spgExcluirUm('${k}','${l.id}')" title="Excluir este lançamento (lançamento duplicado) — só admin/coordenador, com confirmação">🗑 Excluir</button>` : ''}</td>`).join('')}
+        ${cel.slice(0, 3).map((v, i) => `<td>${frtEsc(v)}${i === 0 && l.pedidoId && contDup[chaveDup(l)] > 1 ? '<div style="font-size:10.5px;color:var(--danger,#dc2626);font-weight:700;" title="Há outro lançamento do mesmo pedido, mesmo fornecedor e mesmo valor">⚠ possível duplicado</div>' : ''}${i === 0 && (k === 'sup' || k === 'var') && l.pedidoId ? ` <button class="btn btn-secondary btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgVerPedido('${k}','${l.pedidoId}')" title="Abrir o pedido numa janela, sem sair desta aba">👁 Ver</button>` : ''}${i === 0 && k === 'var' ? _spgParcelaHtml(l) : ''}${i === 0 && podeExcluirLinha ? ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;color:var(--danger,#dc2626);" onclick="spgExcluirUm('${k}','${l.id}')" title="Excluir este lançamento (lançamento duplicado) — só admin/coordenador, com confirmação">🗑 Excluir</button>` : ''}</td>`).join('')}
         ${c.editaveis ? _spgSelects(k, l) : ''}
         ${cel.slice(3).map(v => `<td>${frtEsc(v)}</td>`).join('')}
-        <td style="text-align:right;font-weight:600;">${frtBRL(l.valor)}</td>
+        <td style="text-align:right;font-weight:600;">${frtBRL(l.valor)}${l.parcelaTotal > 1 ? `<div style="font-size:10.5px;font-weight:400;color:var(--text-muted);">de ${frtBRL(l.valorTotalPedido)}</div>` : ''}</td>
       </tr>`;
     }).join('');
   }
@@ -621,13 +622,13 @@ async function spgExportar(k) {
     const dd = String(dtComp.getDate()).padStart(2, '0'), mm = String(dtComp.getMonth() + 1).padStart(2, '0');
     const desc = k === 'pas' ? `Passagem ${cel[0]} — ${cel[1]} (${cel[2]})`
       : [l.fornecedor, l.destinatario, l.classificacao].map(v => String(v || '').trim()).filter(Boolean)
-          .concat(`Pedido dia ${dd}/${mm}/${dtComp.getFullYear()}`).join(' - ');
+          .concat(`Pedido dia ${dd}/${mm}/${dtComp.getFullYear()}`).concat(l.parcelaTotal > 1 ? [`Parcela ${l.parcelaNum}/${l.parcelaTotal}`] : []).join(' - ');
     linhas.push([dtComp, dtVenc, '', -Math.abs(Math.round((Number(l.valor) || 0) * 100) / 100), c.fixos ? c.fixos.categoriaConta : (l.categoriaConta || ''), desc,
       l.fornecedor || '', _caDocPorNome(mapaDocs, l.fornecedor), c.fixos ? c.fixos.centroCustoNome : (l.centroCustoNome || ''), l.obs || '']);
   });
   if (!_caConferirDocs(linhas)) return;
   // Avisos antes de baixar: NF com valor diferente do lançamento e vencimentos que não vieram do lançamento
-  const divergentes = sel.filter(l => l._temNF && l._nfValor > 0 && Math.abs(l._nfValor - (Number(l.valor) || 0)) >= 0.01)
+  const divergentes = sel.filter(l => l._temNF && l._nfValor > 0 && Math.abs(l._nfValor - (l.parcelaTotal > 1 ? (Number(l.valorTotalPedido) || 0) : (Number(l.valor) || 0))) >= 0.01)
     .map(l => `${l.pedidoRef || ''} (${l.fornecedor || ''}): NF ${frtBRL(l._nfValor)} ≠ lançamento ${frtBRL(l.valor)}`);
   if (divergentes.length || semPrazo.length || semVenc.length) {
     const lim = a => a.slice(0, 12).map(x => '• ' + x).join('\n') + (a.length > 12 ? `\n… e mais ${a.length - 12}` : '');
@@ -762,6 +763,12 @@ async function spgSalvarNFVar(id) {
       nfNumero: (document.getElementById('spg-nf-num')?.value || '').trim(),
       nfValor: parseFloat(document.getElementById('spg-nf-valor')?.value) || null,
     });
+    // Pedido parcelado: a mesma NF vale para todas as parcelas.
+    const me = _spgEstado.var.lista.find(x => x.id === id);
+    if (me && me.parcelaTotal > 1) {
+      const dadosNF = { nfFileUrl: chave, nfFileName: arq.name, nfNumero: (document.getElementById('spg-nf-num')?.value || '').trim(), nfValor: parseFloat(document.getElementById('spg-nf-valor')?.value) || null };
+      for (const x of _spgEstado.var.lista.filter(y => y.id !== id && y.pedidoId === me.pedidoId && y.pedidoRefBase === me.pedidoRefBase && y.parcelaTotal > 1)) await db.collection('compras_financeiro').doc(x.id).update(dadosNF);
+    }
     closeModal('modal-spg-nf');
     showToast('✅ NF anexada.');
     await spgCarregar('var');
@@ -772,5 +779,125 @@ async function spgSalvarNFVar(id) {
   }
 }
 window.spgAnexarNFVar = spgAnexarNFVar; window.spgSalvarNFVar = spgSalvarNFVar;
+
+
+// ── Variedades: parcelamento do pagamento ─────────────────────────────────────
+// Um lançamento vira N parcelas (pedido_ref "…-P1", "…-P2"…), cada uma com valor e vencimento próprios; a soma é o valor do pedido.
+// Gerar automático (parcelas iguais, de X em X dias) e/ou editar valor e data de cada parcela. Migration 061.
+const _spgIso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const _spgSomaDias = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d); t.setDate(t.getDate() + n); return _spgIso(t); };
+const _spgR2 = n => Math.round((Number(n) || 0) * 100) / 100;
+let _spgParc = null;
+
+function _spgParcelaHtml(l) {
+  if (l.parcelaTotal > 1) return `<div style="font-size:11px;font-weight:700;color:var(--lumen);margin-top:2px;">📆 Parcela ${l.parcelaNum}/${l.parcelaTotal} <a onclick="spgDesfazerParcelas('${l.id}')" style="cursor:pointer;font-weight:400;color:var(--text-muted);text-decoration:underline;" title="Voltar a um pagamento só">desfazer</a></div>`;
+  return ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgParcelar('${l.id}')" title="Dividir este pagamento em parcelas">📆 Parcelar</button>`;
+}
+
+function spgParcelar(id) {
+  const l = _spgEstado.var.lista.find(x => x.id === id); if (!l) return;
+  const total = _spgR2(l.valor), prazo = _spgPrazoDias(l);
+  const primeira = _spgSomaDias(_spgIso(new Date()), prazo != null && prazo > 0 ? prazo : 30);
+  _spgParc = { id, total, n: 2, primeira, intervalo: 30, rows: [] };
+  _spgParcGerar();
+  let m = document.getElementById('modal-spg-parcelar');
+  if (!m) { m = document.createElement('div'); m.className = 'modal-overlay hidden'; m.id = 'modal-spg-parcelar'; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="max-width:620px;width:96vw;">
+    <div class="modal-header"><div class="modal-title">📆 Parcelar pagamento</div><button class="modal-close" onclick="closeModal('modal-spg-parcelar')">×</button></div>
+    <div class="modal-body" id="spg-parc-corpo"></div>
+    <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-spg-parcelar')">Cancelar</button><button class="btn btn-primary" id="spg-parc-ok" onclick="spgParcelarConfirmar()">Criar parcelas</button></div></div>`;
+  _spgParcDesenhar();
+  openModal('modal-spg-parcelar');
+}
+
+// Parcelas iguais (a última absorve os centavos) com vencimentos de X em X dias a partir da 1ª data.
+function _spgParcGerar() {
+  const p = _spgParc, base = Math.floor(p.total / p.n * 100) / 100;
+  p.rows = Array.from({ length: p.n }, (_, i) => ({ valor: i < p.n - 1 ? base : _spgR2(p.total - base * (p.n - 1)), venc: _spgSomaDias(p.primeira, i * p.intervalo) }));
+}
+
+function _spgParcDesenhar() {
+  const p = _spgParc, l = _spgEstado.var.lista.find(x => x.id === p.id); if (!l) return;
+  const soma = _spgR2(p.rows.reduce((s, r) => s + (Number(r.valor) || 0), 0)), dif = _spgR2(p.total - soma);
+  const opts = Array.from({ length: 11 }, (_, i) => i + 2).map(n => `<option ${n === p.n ? 'selected' : ''}>${n}</option>`).join('');
+  document.getElementById('spg-parc-corpo').innerHTML = `
+    <div style="font-size:13px;margin-bottom:12px;"><b>${frtEsc(l.pedidoRef || '')}</b> — ${frtEsc(l.fornecedor || '')} · total <b>${frtBRL(p.total)}</b></div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
+      <div><label class="form-label">Nº de parcelas</label><select class="form-select" style="width:90px;" onchange="spgParcCampo('n',this.value)">${opts}</select></div>
+      <div><label class="form-label">1ª parcela vence em</label><input type="date" class="form-input" style="width:160px;" value="${p.primeira}" onchange="spgParcCampo('primeira',this.value)"></div>
+      <div><label class="form-label">Intervalo (dias)</label><input type="number" min="1" class="form-input" style="width:90px;" value="${p.intervalo}" onchange="spgParcCampo('intervalo',this.value)"></div>
+      <button class="btn btn-outline btn-sm" onclick="spgParcRegerar()" title="Refaz as parcelas iguais com a data e o intervalo acima">↻ Gerar parcelas iguais</button>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th style="text-align:left;padding:4px 6px;">Parcela</th><th style="text-align:left;padding:4px 6px;">Vencimento</th><th style="text-align:right;padding:4px 6px;">Valor (R$)</th></tr></thead><tbody>
+      ${p.rows.map((r, i) => `<tr style="border-top:1px solid var(--border);"><td style="padding:4px 6px;">${i + 1}/${p.n}</td>
+        <td style="padding:4px 6px;"><input type="date" class="form-input" value="${r.venc}" onchange="spgParcLinha(${i},'venc',this.value)"></td>
+        <td style="padding:4px 6px;text-align:right;"><input type="text" inputmode="decimal" class="form-input" style="width:120px;text-align:right;" value="${String(r.valor.toFixed(2)).replace('.', ',')}" onchange="spgParcLinha(${i},'valor',this.value)"></td></tr>`).join('')}
+    </tbody></table>
+    <div style="margin-top:10px;font-size:13px;font-weight:700;color:${Math.abs(dif) < 0.005 ? 'var(--ok,#16a34a)' : 'var(--danger,#dc2626)'};">${Math.abs(dif) < 0.005 ? '✓ A soma das parcelas fecha com o total.' : `⚠️ Soma ${frtBRL(soma)} — ${dif > 0 ? 'faltam' : 'passou'} ${frtBRL(Math.abs(dif))} para o total de ${frtBRL(p.total)}.`}</div>
+    <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">Você pode editar a data e o valor de cada parcela. Cada parcela segue para o Financeiro como um pagamento separado.</div>`;
+  const ok = document.getElementById('spg-parc-ok'); if (ok) ok.disabled = Math.abs(dif) >= 0.005;
+}
+function spgParcCampo(campo, v) {
+  const p = _spgParc; if (!p) return;
+  if (campo === 'n') { p.n = Math.min(12, Math.max(2, parseInt(v) || 2)); _spgParcGerar(); }
+  else if (campo === 'intervalo') { p.intervalo = Math.max(1, parseInt(v) || 30); _spgParcGerar(); }
+  else if (campo === 'primeira' && v) { p.primeira = v; _spgParcGerar(); }
+  _spgParcDesenhar();
+}
+function spgParcRegerar() { _spgParcGerar(); _spgParcDesenhar(); }
+function spgParcLinha(i, campo, v) {
+  const r = _spgParc.rows[i]; if (!r) return;
+  if (campo === 'valor') r.valor = _spgR2(typeof parseValorBR === 'function' ? parseValorBR(v) : parseFloat(String(v).replace(',', '.')));
+  else if (v) r.venc = v;
+  _spgParcDesenhar();
+}
+
+async function spgParcelarConfirmar() {
+  const p = _spgParc; if (!p) return;
+  const l = _spgEstado.var.lista.find(x => x.id === p.id); if (!l) return;
+  const soma = _spgR2(p.rows.reduce((s, r) => s + (Number(r.valor) || 0), 0));
+  if (Math.abs(soma - p.total) >= 0.005) { showToast('A soma das parcelas precisa fechar com o total.'); return; }
+  if (p.rows.some(r => !(r.valor > 0) || !r.venc)) { showToast('Preencha valor e vencimento de todas as parcelas.'); return; }
+  const btn = document.getElementById('spg-parc-ok'); if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
+  const base = l.pedidoRef || '';
+  const copia = {};
+  ['fornecedor', 'fornecedorId', 'classificacao', 'catKey', 'destinatario', 'mes', 'ano', 'dataCompraSerial', 'categoriaConta', 'centroCustoId', 'centroCustoNome', 'pedidoId', 'modulo', 'obs', 'nfFileUrl', 'nfFileName', 'nfNumero', 'nfValor']
+    .forEach(c => { if (l[c] !== undefined && l[c] !== null && l[c] !== '') copia[c] = l[c]; });
+  const comum = { parcelaTotal: p.n, valorTotalPedido: p.total, pedidoRefBase: base };
+  let feitas = 0;
+  try {
+    // 1ª parcela = o próprio lançamento
+    await db.collection('compras_financeiro').doc(l.id).update({ ...comum, pedidoRef: `${base}-P1`, parcelaNum: 1, valor: p.rows[0].valor, vencimentoStr: p.rows[0].venc, parcelaVencOriginal: l.vencimentoStr || '' });
+    feitas++;
+    for (let i = 1; i < p.n; i++) {
+      await db.collection('compras_financeiro').add({ ...copia, ...comum, pedidoRef: `${base}-P${i + 1}`, parcelaNum: i + 1, valor: p.rows[i].valor, vencimentoStr: p.rows[i].venc,
+        pago: '', aguardaSolicitacao: true, lancadoSP: false, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+      feitas++;
+    }
+    closeModal('modal-spg-parcelar');
+    showToast(`✅ Pagamento dividido em ${p.n} parcelas.`);
+  } catch (e) {
+    console.error('spgParcelarConfirmar', e);
+    showToast(`❌ Erro ao parcelar (${feitas} de ${p.n} criadas): ${e.message}. A migration 061 foi rodada? Confira a lista antes de tentar de novo.`);
+    if (btn) { btn.disabled = false; btn.textContent = 'Criar parcelas'; }
+  }
+  await spgCarregar('var');
+}
+
+async function spgDesfazerParcelas(id) {
+  const st = _spgEstado.var, l = st.lista.find(x => x.id === id); if (!l || !(l.parcelaTotal > 1)) return;
+  const irmas = st.lista.filter(x => x.pedidoId === l.pedidoId && x.pedidoRefBase === l.pedidoRefBase && x.parcelaTotal > 1);
+  if (irmas.length !== l.parcelaTotal) { showToast('⚠️ Alguma parcela já foi solicitada ou paga — não dá para desfazer por aqui.'); return; }
+  if (!confirm(`Desfazer o parcelamento de ${l.pedidoRefBase}?\n\nAs ${irmas.length} parcelas voltam a ser um pagamento só de ${frtBRL(l.valorTotalPedido)}.`)) return;
+  const primeira = irmas.find(x => x.parcelaNum === 1) || irmas[0];
+  try {
+    for (const x of irmas.filter(y => y.id !== primeira.id)) await db.collection('compras_financeiro').doc(x.id).delete();
+    await db.collection('compras_financeiro').doc(primeira.id).update({ pedidoRef: l.pedidoRefBase, valor: l.valorTotalPedido, vencimentoStr: primeira.parcelaVencOriginal || primeira.vencimentoStr || '',
+      parcelaNum: null, parcelaTotal: null, valorTotalPedido: null, pedidoRefBase: null, parcelaVencOriginal: null });
+    showToast('↩ Parcelamento desfeito.');
+  } catch (e) { console.error('spgDesfazerParcelas', e); showToast('❌ Erro ao desfazer: ' + e.message); }
+  await spgCarregar('var');
+}
+Object.assign(window, { spgParcelar, spgParcCampo, spgParcRegerar, spgParcLinha, spgParcelarConfirmar, spgDesfazerParcelas });
 
 _spgMontarPaginas();

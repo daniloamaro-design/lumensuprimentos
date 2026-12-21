@@ -1391,3 +1391,8 @@ table { min-width: 0 !important; }
 .seg-table th:nth-child(4){width:8%;} .seg-table th:nth-child(5){width:13%;} .seg-table th:nth-child(6){width:17%;}
 .seg-table th:nth-child(7){width:13%;} .seg-table th:nth-child(8){width:12%;}
 @media (max-width:1280px){.seg-table{table-layout:auto;}}
+
+/* Consumo Alimentar → Folha semanal: cabeçalho das refeições fixo ao rolar a página (sem overflow no card, senão o sticky não funciona) */
+.ca-folha-card{overflow:visible !important;}
+.ca-folha-card table thead th{position:sticky;top:calc(var(--topbar-h) + var(--modbar-h, 46px));z-index:20;background:var(--surface);box-shadow:0 2px 0 var(--border);}
+@media (max-width:700px){.ca-folha-card{overflow-x:auto !important;}.ca-folha-card table thead th{position:static;box-shadow:none;}}

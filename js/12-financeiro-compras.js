@@ -1288,7 +1288,7 @@ function finExportarSP() {
     const ddMM = dtCompra ? `${String(dtCompra.getDate()).padStart(2,'0')}/${String(dtCompra.getMonth()+1).padStart(2,'0')}` : 'DD/MM';
 
     // Descrição no padrão SP
-    const descricao = `${fornNome} - ${casa} - ${cls} - Pedido dia ${ddMM}/yyyy`;
+    const descricao = `${fornNome} - ${casa} - ${cls} - Pedido dia ${ddMM}/yyyy${d.parcelaTotal > 1 ? ` - Parcela ${d.parcelaNum}/${d.parcelaTotal}` : ''}`;
 
     // Classificação completa
     const clsFull = FIN_CLASS_MAP[cls] || cls;
@@ -1624,7 +1624,7 @@ function pagRenderizarTabela() {
 
     return `<tr id="pag-row-${d.id}" style="${rowBg}">
       <td style="padding:8px 12px;"><input type="checkbox" ${checked} onchange="pagToggleCheck('${d.id}',this.checked)"></td>
-      <td class="pag-td-forn" style="font-weight:700;">${d.fornecedor||'—'}<div class="pag-forn-acoes"><button onclick="finVerOrigem('${d.id}')" title="Ver detalhes do pedido" style="background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;font-size:13px;padding:2px 6px;color:#fff;">👁️ Ver</button> <button onclick="finAbrirEdicaoLancamento('${d.id}')" title="Editar lançamento" style="background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;font-size:13px;padding:2px 6px;color:#fff;">✏️ Editar</button></div></td>
+      <td class="pag-td-forn" style="font-weight:700;">${d.fornecedor||'—'}${d.parcelaTotal > 1 ? `<div style="font-size:11px;font-weight:600;color:var(--lumen);">📆 Parcela ${d.parcelaNum}/${d.parcelaTotal}</div>` : ''}<div class="pag-forn-acoes"><button onclick="finVerOrigem('${d.id}')" title="Ver detalhes do pedido" style="background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;font-size:13px;padding:2px 6px;color:#fff;">👁️ Ver</button> <button onclick="finAbrirEdicaoLancamento('${d.id}')" title="Editar lançamento" style="background:var(--surface);border:1px solid var(--border);border-radius:5px;cursor:pointer;font-size:13px;padding:2px 6px;color:#fff;">✏️ Editar</button></div></td>
       <td><span class="block-badge">${d.classificacao||'—'}</span></td>
       <td style="font-size:12px;">${d.destinatario||'—'}</td>
       <td style="font-size:11px;color:var(--text-muted);white-space:nowrap;">${_finMes(d)}/${_finAno(d)}${_finDiaPedido(d) ? `<div style="font-size:11px;color:var(--text);margin-top:2px;" title="Dia em que o pedido foi realizado">📅 ${_finDiaPedido(d)}</div>` : ''}</td>
