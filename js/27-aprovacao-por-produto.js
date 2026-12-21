@@ -424,3 +424,50 @@ function opcValorExibido(pedido, q, FMT) {
   return `${FMT(tot)}<br><span style="font-size:10px;color:var(--text-muted);">${n} item(ns) escolhido(s)</span>${riscado}`;
 }
 window.opcValorExibido = opcValorExibido;
+
+// ── 👁 Ver produtos de uma cotação (Orçamentos Pendentes) ─────────────────────────────────────
+// Mostra o que o fornecedor cotou naquele orçamento: produto, quantidade, preço unitário e subtotal,
+// para dar para decidir mesmo quando só há um fornecedor (sem a comparação entre fornecedores).
+function opcVerProdutosCotacao(cotId, pedidoId) {
+  const pedido = (typeof opcPedidos !== 'undefined' ? opcPedidos : []).find(p => p.id === pedidoId);
+  const q = ((typeof opcCotacoes !== 'undefined' && opcCotacoes[pedidoId]) || []).find(x => x.id === cotId);
+  if (!pedido || !q) { showToast('Não encontrei essa cotação. Atualize a página.'); return; }
+  let m = document.getElementById('modal-opc-ver');
+  if (!m) {
+    m = document.createElement('div'); m.className = 'modal-overlay hidden'; m.id = 'modal-opc-ver';
+    m.innerHTML = `<div class="modal modal-wide" style="max-width:860px;width:96vw;">
+      <div class="modal-header"><div class="modal-title" id="opcver-titulo">Produtos cotados</div><button class="modal-close" onclick="closeModal('modal-opc-ver')">×</button></div>
+      <div class="modal-body" id="opcver-body"></div>
+      <div class="modal-footer" style="display:flex;justify-content:flex-end;"><button class="btn btn-outline" onclick="closeModal('modal-opc-ver')">Fechar</button></div></div>`;
+    document.body.appendChild(m);
+  }
+  const itensPed = _apfItensDoPedido(pedido);
+  const porKey = {}; (Array.isArray(q.itens) ? q.itens : []).forEach(i => { porKey[i.catKey + '|' + i.prodId] = i; });
+  const detalhada = _apfDetalhada(q);
+  const escolha = pedido.divisaoFornecedores && pedido.divisaoFornecedores.porItem;
+  const num = v => parseFloat(v) || 0;
+  let soma = 0;
+  const linhas = itensPed.map(it => {
+    const c = porKey[it.key];
+    if (!detalhada) return `<tr><td>${_apfEsc(it.nome)}</td><td class="n">${it.qty} ${_apfEsc(it.unidade)}</td><td class="n" colspan="3" style="color:var(--text-muted);">preço por produto não informado</td></tr>`;
+    if (!c || !(num(c.valorUnit) > 0)) return `<tr style="opacity:.6;"><td>${_apfEsc(it.nome)}</td><td class="n">${it.qty} ${_apfEsc(it.unidade)}</td><td class="n" colspan="3" style="color:var(--text-muted);">este fornecedor não cotou</td></tr>`;
+    const qtd = Number(c.qty) > 0 ? Number(c.qty) : it.qty, sub = qtd * num(c.valorUnit);
+    soma += sub;
+    const esc = escolha && escolha[it.key] !== undefined ? (escolha[it.key] === q.id ? ' <span class="badge badge-ok">✓ escolhido</span>' : '') : '';
+    return `<tr><td>${_apfEsc(it.nome)}${esc}${c.obs ? `<div style="font-size:11px;color:var(--text-muted);">${_apfEsc(c.obs)}</div>` : ''}</td>
+      <td class="n">${qtd} ${_apfEsc(it.unidade)}${qtd !== it.qty ? `<div style="font-size:10.5px;color:var(--warn);">pedido: ${it.qty}</div>` : ''}</td>
+      <td class="n">${_apfBRL(num(c.valorUnit))}</td><td class="n"><b>${_apfBRL(sub)}</b></td></tr>`;
+  }).join('');
+  const total = num(q.valorCotado) || num(q.valor);
+  document.getElementById('opcver-titulo').textContent = `Produtos cotados — ${q.fornecedorNome || 'Fornecedor'}`;
+  document.getElementById('opcver-body').innerHTML = `
+    <div style="font-size:13px;margin-bottom:10px;"><b>${_apfEsc(pedido.code || pedido.id)}</b> · ${_apfEsc(pedido.house || '')}${q.validade ? ` · validade ${_apfEsc(q.validade)}` : ''}</div>
+    ${detalhada ? '' : `<div style="font-size:12.5px;padding:8px 12px;border-radius:8px;background:var(--warn-bg);margin-bottom:10px;">Este fornecedor enviou só o <b>total (${_apfBRL(total)})</b>, sem preço por produto. Abaixo, os produtos do pedido que ele está cotando.</div>`}
+    <table style="width:100%;border-collapse:collapse;font-size:13px;" class="opcver-tab"><thead><tr><th style="text-align:left;">Produto</th><th class="n">Qtd</th>${detalhada ? '<th class="n">Preço unit.</th><th class="n">Subtotal</th>' : '<th class="n" colspan="3"></th>'}</tr></thead>
+      <tbody>${linhas || '<tr><td colspan="4" style="color:var(--text-muted);">Pedido sem itens detalhados.</td></tr>'}</tbody>
+      <tfoot><tr><td colspan="${detalhada ? 3 : 2}" style="text-align:right;padding-top:10px;font-weight:700;">Total cotado</td><td class="n" style="padding-top:10px;font-size:15px;font-weight:800;">${_apfBRL(total)}</td></tr>
+      ${detalhada && Math.abs(soma - total) > 0.01 ? `<tr><td colspan="4" style="text-align:right;font-size:11.5px;color:var(--text-muted);">Soma dos produtos acima: ${_apfBRL(soma)} (diferença de ${_apfBRL(total - soma)} = frete/ajuste ou item fora do pedido)</td></tr>` : ''}</tfoot></table>
+    ${q.obs ? `<div style="font-size:12px;color:var(--text-muted);margin-top:10px;">Obs. do fornecedor: ${_apfEsc(q.obs)}</div>` : ''}`;
+  openModal('modal-opc-ver');
+}
+window.opcVerProdutosCotacao = opcVerProdutosCotacao;

@@ -1468,3 +1468,9 @@ a.frtp-al{cursor:pointer;}
   body.frt-imprimindo .frtp-card,body.frt-imprimindo .frtp-kpi{break-inside:avoid;}
   body.frt-imprimindo .frtp-det{display:none;}
 }
+
+/* Orçamentos Pendentes: modal "Ver produtos" da cotação */
+.opcver-tab th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-muted);padding:6px 8px;border-bottom:1px solid var(--border);}
+.opcver-tab td{padding:8px;border-bottom:1px solid var(--border);vertical-align:top;}
+.opcver-tab .n{text-align:right;white-space:nowrap;}
+.btn-ver-prod{margin-top:4px;background:transparent;border:1px solid var(--lumen);color:var(--lumen);border-radius:6px;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;}
