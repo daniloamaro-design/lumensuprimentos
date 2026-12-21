@@ -152,6 +152,7 @@ function _spgMontarPaginas() {
         </label>
         <button class="btn btn-outline btn-sm" id="spg-${k}-exportar" onclick="spgExportar('${k}')" disabled>📊 Exportar planilha (0)</button>
         <button class="btn btn-outline btn-sm" id="spg-${k}-pix" onclick="spgPagoPix('${k}')" disabled title="Pagamento já feito via PIX: vai para o Financeiro como pago, não fica em aberto">💸 Pago via PIX (0)</button>
+        ${k === 'var' ? `<button class="btn btn-outline btn-sm" id="spg-var-juntar" onclick="spgJuntar()" disabled title="Vários pedidos do mesmo fornecedor pagos num boleto só: junta num pagamento único">🔗 Juntar pagamentos (0)</button>` : ''}
         <button class="btn btn-primary btn-sm" id="spg-${k}-solicitar" onclick="spgMarcarSolicitados('${k}')" disabled>Marcar selecionados como solicitados (0)</button>
         ${c.nf ? `<button class="btn btn-outline btn-sm" onclick="spgCarregar('${k}')" title="Recarregar (ver NFs anexadas agora)">🔄 Atualizar</button>
         <div id="spg-${k}-filtronf" style="display:flex;gap:4px;margin-left:auto;">
@@ -168,7 +169,7 @@ function _spgMontarPaginas() {
         <button class="btn btn-outline btn-sm" onclick="spgLimparFiltros('${k}')">✖ Limpar filtros</button>
         <span style="font-size:11px;color:var(--text-muted);">Clique no título de uma coluna para ordenar (A→Z / Z→A).</span>
       </div>
-      <div class="table-wrap"><table class="fin-table">
+      <div class="table-wrap"><table class="fin-table tbl-cards spg-table">
         <thead id="spg-${k}-thead"><tr><th style="width:30px;"></th></tr></thead>
         <tbody id="spg-${k}-tbody"><tr><td colspan="${_spgColspan(c)}" style="text-align:center;padding:24px;color:var(--text-muted);">Carregando…</td></tr></tbody>
       </table></div>
@@ -428,14 +429,17 @@ function spgRenderizar(k) {
     tb.innerHTML = vis.map(l => {
       const cel = c.linha(l);
       return `<tr>
-        <td><input type="checkbox" ${st.sel.has(l.id) ? 'checked' : ''} onchange="spgToggle('${k}','${l.id}',this.checked)"></td>
+        <td class="tc-check"><input type="checkbox" ${st.sel.has(l.id) ? 'checked' : ''} onchange="spgToggle('${k}','${l.id}',this.checked)"></td>
         ${c.nf ? `<td>${_spgNfBadge(l)}</td>` : ''}
-        ${cel.slice(0, 3).map((v, i) => `<td>${frtEsc(v)}${i === 0 && l.pedidoId && contDup[chaveDup(l)] > 1 ? '<div style="font-size:10.5px;color:var(--danger,#dc2626);font-weight:700;" title="Há outro lançamento do mesmo pedido, mesmo fornecedor e mesmo valor">⚠ possível duplicado</div>' : ''}${i === 0 && (k === 'sup' || k === 'var') && l.pedidoId ? ` <button class="btn btn-secondary btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgVerPedido('${k}','${l.pedidoId}')" title="Abrir o pedido numa janela, sem sair desta aba">👁 Ver</button>` : ''}${i === 0 && k === 'var' ? _spgParcelaHtml(l) : ''}${i === 0 && podeExcluirLinha ? ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;color:var(--danger,#dc2626);" onclick="spgExcluirUm('${k}','${l.id}')" title="Excluir este lançamento (lançamento duplicado) — só admin/coordenador, com confirmação">🗑 Excluir</button>` : ''}</td>`).join('')}
+        ${cel.slice(0, 3).map((v, i) => `<td>${frtEsc(v)}${i === 0 && l.pedidoId && contDup[chaveDup(l)] > 1 ? '<div style="font-size:10.5px;color:var(--danger,#dc2626);font-weight:700;" title="Há outro lançamento do mesmo pedido, mesmo fornecedor e mesmo valor">⚠ possível duplicado</div>' : ''}${i === 0 ? '<div class="spg-acoes">' : ''}${i === 0 && (k === 'sup' || k === 'var') && l.pedidoId ? ` <button class="btn btn-secondary btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgVerPedido('${k}','${l.pedidoId}')" title="Abrir o pedido numa janela, sem sair desta aba">👁 Ver</button>` : ''}${i === 0 && k === 'var' ? _spgParcelaHtml(l) : ''}${i === 0 && podeExcluirLinha ? ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;color:var(--danger,#dc2626);" onclick="spgExcluirUm('${k}','${l.id}')" title="Excluir este lançamento (lançamento duplicado) — só admin/coordenador, com confirmação">🗑 Excluir</button>` : ''}${i === 0 ? '</div>' : ''}</td>`).join('')}
         ${c.editaveis ? _spgSelects(k, l) : ''}
         ${cel.slice(3).map(v => `<td>${frtEsc(v)}</td>`).join('')}
         <td style="text-align:right;font-weight:600;">${frtBRL(l.valor)}${l.parcelaTotal > 1 ? `<div style="font-size:10.5px;font-weight:400;color:var(--text-muted);">de ${frtBRL(l.valorTotalPedido)}</div>` : ''}</td>
       </tr>`;
     }).join('');
+    // Em telas menores a lista vira cartões (css .tbl-cards): cada célula leva o nome da coluna.
+    const rot = [...(c.nf ? ['NF'] : []), ...c.colunas.map(h => h.replace(/ \*$/, ''))];
+    tb.querySelectorAll('tr').forEach(tr => { const tds = [...tr.children]; if (tds.length <= 1) return; tds.slice(1).forEach((td, i) => { if (rot[i]) td.setAttribute('data-label', rot[i]); }); });
   }
   spgAtualizarBotoes(k);
 }
@@ -447,6 +451,8 @@ function spgAtualizarBotoes(k) {
   if (so) { so.disabled = !n; so.innerHTML = `Marcar selecionados como solicitados (${n})`; }
   const px = document.getElementById(`spg-${k}-pix`);
   if (px) { px.disabled = !n; px.innerHTML = `💸 Pago via PIX (${n})`; }
+  const ju = document.getElementById('spg-var-juntar');
+  if (k === 'var' && ju) { ju.disabled = n < 2; ju.innerHTML = `🔗 Juntar pagamentos (${n})`; }
   const todos = document.getElementById(`spg-${k}-todos`);
   if (todos) { const vis = _spgVisiveis(k); todos.checked = vis.length > 0 && vis.every(l => st.sel.has(l.id)); }
 }
@@ -622,7 +628,7 @@ async function spgExportar(k) {
     const dd = String(dtComp.getDate()).padStart(2, '0'), mm = String(dtComp.getMonth() + 1).padStart(2, '0');
     const desc = k === 'pas' ? `Passagem ${cel[0]} — ${cel[1]} (${cel[2]})`
       : [l.fornecedor, l.destinatario, l.classificacao].map(v => String(v || '').trim()).filter(Boolean)
-          .concat(`Pedido dia ${dd}/${mm}/${dtComp.getFullYear()}`).concat(l.parcelaTotal > 1 ? [`Parcela ${l.parcelaNum}/${l.parcelaTotal}`] : []).join(' - ');
+          .concat(`Pedido dia ${dd}/${mm}/${dtComp.getFullYear()}`).concat(Array.isArray(l.pedidosJuntos) && l.pedidosJuntos.length > 1 ? [`Pedidos ${l.pedidosJuntos.map(x => x.ref).join(', ')}`] : []).concat(l.parcelaTotal > 1 ? [`Parcela ${l.parcelaNum}/${l.parcelaTotal}`] : []).join(' - ');
     linhas.push([dtComp, dtVenc, '', -Math.abs(Math.round((Number(l.valor) || 0) * 100) / 100), c.fixos ? c.fixos.categoriaConta : (l.categoriaConta || ''), desc,
       l.fornecedor || '', _caDocPorNome(mapaDocs, l.fornecedor), c.fixos ? c.fixos.centroCustoNome : (l.centroCustoNome || ''), l.obs || '']);
   });
@@ -790,7 +796,9 @@ const _spgR2 = n => Math.round((Number(n) || 0) * 100) / 100;
 let _spgParc = null;
 
 function _spgParcelaHtml(l) {
-  if (l.parcelaTotal > 1) return `<div style="font-size:11px;font-weight:700;color:var(--lumen);margin-top:2px;">📆 Parcela ${l.parcelaNum}/${l.parcelaTotal} <a onclick="spgDesfazerParcelas('${l.id}')" style="cursor:pointer;font-weight:400;color:var(--text-muted);text-decoration:underline;" title="Voltar a um pagamento só">desfazer</a></div>`;
+  if (Array.isArray(l.pedidosJuntos) && l.pedidosJuntos.length > 1 && !(l.parcelaTotal > 1)) return `<div style="font-size:11px;font-weight:700;color:var(--lumen);margin-top:2px;" title="${frtEsc(l.pedidosJuntos.map(x => x.ref + ' — ' + frtBRL(x.valor)).join('\n'))}">🔗 ${l.pedidosJuntos.length} pedidos juntos: ${frtEsc(l.pedidosJuntos.map(x => x.ref).join(', '))} <a onclick="spgDesfazerJuncao('${l.id}')" style="cursor:pointer;font-weight:400;color:var(--text-muted);text-decoration:underline;" title="Separar de novo em um pagamento por pedido">desfazer</a></div>` + ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgParcelar('${l.id}')" title="Dividir este pagamento em parcelas">📆 Parcelar</button>`;
+  const juntoTxt = Array.isArray(l.pedidosJuntos) && l.pedidosJuntos.length > 1 ? `<div style="font-size:10.5px;color:var(--text-muted);">🔗 ${l.pedidosJuntos.map(x => x.ref).join(', ')}</div>` : '';
+  if (l.parcelaTotal > 1) return juntoTxt + `<div style="font-size:11px;font-weight:700;color:var(--lumen);margin-top:2px;">📆 Parcela ${l.parcelaNum}/${l.parcelaTotal} <a onclick="spgDesfazerParcelas('${l.id}')" style="cursor:pointer;font-weight:400;color:var(--text-muted);text-decoration:underline;" title="Voltar a um pagamento só">desfazer</a></div>`;
   return ` <button class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px;margin-left:4px;" onclick="spgParcelar('${l.id}')" title="Dividir este pagamento em parcelas">📆 Parcelar</button>`;
 }
 
@@ -861,7 +869,7 @@ async function spgParcelarConfirmar() {
   const btn = document.getElementById('spg-parc-ok'); if (btn) { btn.disabled = true; btn.textContent = 'Criando…'; }
   const base = l.pedidoRef || '';
   const copia = {};
-  ['fornecedor', 'fornecedorId', 'classificacao', 'catKey', 'destinatario', 'mes', 'ano', 'dataCompraSerial', 'categoriaConta', 'centroCustoId', 'centroCustoNome', 'pedidoId', 'modulo', 'obs', 'nfFileUrl', 'nfFileName', 'nfNumero', 'nfValor']
+  ['fornecedor', 'fornecedorId', 'classificacao', 'catKey', 'destinatario', 'mes', 'ano', 'dataCompraSerial', 'categoriaConta', 'centroCustoId', 'centroCustoNome', 'pedidoId', 'modulo', 'obs', 'nfFileUrl', 'nfFileName', 'nfNumero', 'nfValor', 'pedidosJuntos']
     .forEach(c => { if (l[c] !== undefined && l[c] !== null && l[c] !== '') copia[c] = l[c]; });
   const comum = { parcelaTotal: p.n, valorTotalPedido: p.total, pedidoRefBase: base };
   let feitas = 0;
@@ -899,5 +907,100 @@ async function spgDesfazerParcelas(id) {
   await spgCarregar('var');
 }
 Object.assign(window, { spgParcelar, spgParcCampo, spgParcRegerar, spgParcLinha, spgParcelarConfirmar, spgDesfazerParcelas });
+
+
+// ── Variedades: juntar pagamentos (vários pedidos do mesmo fornecedor, um boleto só) ─────────────
+// Os lançamentos selecionados viram UM (o do 1º código), com o valor total do boleto; o resumo de cada pedido
+// original fica em pedidos_juntos (migration 062) para exibir e para desfazer. Depois dá para parcelar normalmente.
+const _SPG_CAMPOS_JUNTA = ['pedidoRef', 'pedidoId', 'valor', 'destinatario', 'vencimentoStr', 'categoriaConta', 'centroCustoId', 'centroCustoNome', 'obs', 'nfFileUrl', 'nfFileName', 'nfNumero', 'nfValor'];
+let _spgJunta = null;
+const _spgNormForn = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+function spgJuntar() {
+  const st = _spgEstado.var, sel = st.lista.filter(l => st.sel.has(l.id)).sort((a, b) => String(a.pedidoRef).localeCompare(String(b.pedidoRef)));
+  if (sel.length < 2) { showToast('Selecione pelo menos 2 pagamentos para juntar.'); return; }
+  if (new Set(sel.map(l => _spgNormForn(l.fornecedor))).size > 1) { showToast('⚠️ Só dá para juntar pagamentos do mesmo fornecedor. Filtre pelo fornecedor e selecione de novo.'); return; }
+  if (sel.some(l => l.parcelaTotal > 1)) { showToast('⚠️ Há pagamento já parcelado na seleção. Desfaça o parcelamento antes de juntar.'); return; }
+  if (sel.some(l => Array.isArray(l.pedidosJuntos) && l.pedidosJuntos.length > 1)) { showToast('⚠️ Um dos pagamentos já é uma junção. Desfaça-a antes de juntar de novo.'); return; }
+  const soma = _spgR2(sel.reduce((s, l) => s + (Number(l.valor) || 0), 0));
+  const vencs = sel.map(l => l.vencimentoStr).filter(Boolean).sort();
+  _spgJunta = { ids: sel.map(l => l.id), soma, total: soma, venc: vencs[0] || '' };
+  let m = document.getElementById('modal-spg-juntar');
+  if (!m) { m = document.createElement('div'); m.className = 'modal-overlay hidden'; m.id = 'modal-spg-juntar'; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="max-width:580px;width:96vw;">
+    <div class="modal-header"><div class="modal-title">🔗 Juntar pagamentos</div><button class="modal-close" onclick="closeModal('modal-spg-juntar')">×</button></div>
+    <div class="modal-body">
+      <div style="font-size:13px;margin-bottom:10px;"><b>${frtEsc(sel[0].fornecedor || '')}</b> — ${sel.length} pedidos num pagamento só</div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:12px;"><tbody>
+        ${sel.map(l => `<tr style="border-top:1px solid var(--border);"><td style="padding:4px 6px;">${frtEsc(l.pedidoRef || '')}</td><td style="padding:4px 6px;color:var(--text-muted);">${frtEsc(l.destinatario || '')}</td><td style="padding:4px 6px;text-align:right;">${frtBRL(l.valor)}</td></tr>`).join('')}
+        <tr style="border-top:2px solid var(--border);font-weight:700;"><td style="padding:4px 6px;" colspan="2">Soma dos pedidos</td><td style="padding:4px 6px;text-align:right;">${frtBRL(soma)}</td></tr>
+      </tbody></table>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <div class="form-group" style="flex:1;min-width:200px;"><label class="form-label">Valor total do boleto / NF (R$)</label><input class="form-input" id="spg-jn-total" inputmode="decimal" value="${String(soma.toFixed(2)).replace('.', ',')}" oninput="spgJuntaTotal(this.value)"></div>
+        <div class="form-group" style="flex:1;min-width:170px;"><label class="form-label">Vencimento</label><input type="date" class="form-input" id="spg-jn-venc" value="${_spgJunta.venc}"></div>
+      </div>
+      <div id="spg-jn-dif" style="font-size:12.5px;margin-top:4px;"></div>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:8px;">O valor do boleto pode ser maior que a soma (frete, impostos). Depois de juntar, use "📆 Parcelar" se o boleto for parcelado e anexe a NF.</div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('modal-spg-juntar')">Cancelar</button><button class="btn btn-primary" id="spg-jn-ok" onclick="spgJuntarConfirmar()">Juntar</button></div></div>`;
+  openModal('modal-spg-juntar');
+  spgJuntaTotal(String(soma));
+}
+function spgJuntaTotal(v) {
+  const j = _spgJunta; if (!j) return;
+  j.total = _spgR2(typeof parseValorBR === 'function' ? parseValorBR(v) : parseFloat(String(v).replace(',', '.')));
+  const dif = _spgR2(j.total - j.soma), el = document.getElementById('spg-jn-dif'), ok = document.getElementById('spg-jn-ok');
+  if (el) el.innerHTML = Math.abs(dif) < 0.005 ? '<span style="color:var(--ok,#16a34a);">✓ Igual à soma dos pedidos.</span>'
+    : `<span style="color:var(--warn,#d97706);">${dif > 0 ? '+' : '−'} ${frtBRL(Math.abs(dif))} em relação à soma dos pedidos (frete/ajuste).</span>`;
+  if (ok) ok.disabled = !(j.total > 0);
+}
+
+async function spgJuntarConfirmar() {
+  const j = _spgJunta; if (!j) return;
+  const st = _spgEstado.var, sel = j.ids.map(id => st.lista.find(l => l.id === id)).filter(Boolean);
+  if (sel.length < 2 || !(j.total > 0)) return;
+  const venc = document.getElementById('spg-jn-venc')?.value || '';
+  const btn = document.getElementById('spg-jn-ok'); if (btn) { btn.disabled = true; btn.textContent = 'Juntando…'; }
+  const principal = sel[0], outros = sel.slice(1);
+  const resumo = sel.map(l => { const o = {}; _SPG_CAMPOS_JUNTA.forEach(c => { if (l[c] !== undefined && l[c] !== null) o[c] = l[c]; }); o.ref = l.pedidoRef; return o; });
+  const setores = [...new Set(sel.map(l => String(l.destinatario || '').trim()).filter(Boolean))].join(' + ');
+  const obsJunta = `Compra conjunta de ${sel.length} pedidos: ` + sel.map(l => `${l.pedidoRef} (${frtBRL(l.valor)})`).join(' + ');
+  try {
+    await db.collection('compras_financeiro').doc(principal.id).update({
+      valor: j.total, vencimentoStr: venc || principal.vencimentoStr || '', destinatario: setores || principal.destinatario || '',
+      obs: [principal.obs, obsJunta].filter(Boolean).join(' | '), pedidosJuntos: resumo,
+      categoriaConta: principal.categoriaConta || sel.map(l => l.categoriaConta).find(Boolean) || '',
+      ...(principal.centroCustoId || principal.centroCustoNome ? {} : (c => c ? { centroCustoId: c.centroCustoId || '', centroCustoNome: c.centroCustoNome || '' } : {})(sel.find(l => l.centroCustoId || l.centroCustoNome))),
+    });
+    for (const o of outros) await db.collection('compras_financeiro').doc(o.id).delete();
+    closeModal('modal-spg-juntar');
+    showToast(`✅ ${sel.length} pedidos juntos num pagamento de ${frtBRL(j.total)}.`);
+  } catch (e) {
+    console.error('spgJuntarConfirmar', e);
+    showToast('❌ Erro ao juntar: ' + e.message + ' (a migration 062 foi rodada?). Atualize a lista e confira antes de tentar de novo.');
+  }
+  _spgJunta = null;
+  await spgCarregar('var');
+}
+
+async function spgDesfazerJuncao(id) {
+  const st = _spgEstado.var, l = st.lista.find(x => x.id === id);
+  if (!l || !Array.isArray(l.pedidosJuntos) || l.pedidosJuntos.length < 2) return;
+  if (l.parcelaTotal > 1) { showToast('⚠️ Desfaça o parcelamento primeiro.'); return; }
+  if (!confirm(`Separar de novo em ${l.pedidosJuntos.length} pagamentos (um por pedido)?\n\n${l.pedidosJuntos.map(x => `• ${x.ref} — ${frtBRL(x.valor)}`).join('\n')}`)) return;
+  const [primeiro, ...resto] = l.pedidosJuntos;
+  try {
+    const volta = {}; _SPG_CAMPOS_JUNTA.forEach(c => { if (primeiro[c] !== undefined) volta[c] = primeiro[c]; });
+    await db.collection('compras_financeiro').doc(l.id).update({ ...volta, pedidosJuntos: null });
+    for (const x of resto) {
+      const novo = {}; _SPG_CAMPOS_JUNTA.forEach(c => { if (x[c] !== undefined && x[c] !== null && x[c] !== '') novo[c] = x[c]; });
+      ['fornecedor', 'fornecedorId', 'classificacao', 'catKey', 'mes', 'ano', 'dataCompraSerial'].forEach(c => { if (l[c] !== undefined && l[c] !== null && l[c] !== '') novo[c] = l[c]; });
+      await db.collection('compras_financeiro').add({ ...novo, modulo: 'variedades', pago: '', aguardaSolicitacao: true, lancadoSP: false, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    }
+    showToast('↩ Pagamentos separados de novo.');
+  } catch (e) { console.error('spgDesfazerJuncao', e); showToast('❌ Erro ao desfazer: ' + e.message); }
+  await spgCarregar('var');
+}
+Object.assign(window, { spgJuntar, spgJuntaTotal, spgJuntarConfirmar, spgDesfazerJuncao });
 
 _spgMontarPaginas();

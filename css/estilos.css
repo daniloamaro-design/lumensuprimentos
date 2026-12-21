@@ -1396,3 +1396,14 @@ table { min-width: 0 !important; }
 .ca-folha-card{overflow:visible !important;}
 .ca-folha-card table thead th{position:sticky;top:calc(var(--topbar-h) + var(--modbar-h, 46px));z-index:20;background:var(--surface);box-shadow:0 2px 0 var(--border);}
 @media (max-width:700px){.ca-folha-card{overflow-x:auto !important;}.ca-folha-card table thead th{position:static;box-shadow:none;}}
+
+/* Solicitar Pagamento (Suprimentos/Variedades/Passagens/Segurança): botões do pedido numa linha própria, selects flexíveis e cartões em telas menores */
+.spg-table .spg-acoes{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px;}
+.spg-table .spg-acoes .btn{white-space:nowrap;margin-left:0 !important;}
+.spg-table td:nth-child(n+3) .form-select{min-width:150px !important;max-width:260px;}
+@media (max-width:1280px){
+  .spg-table .form-select{min-width:0 !important;max-width:none !important;width:100%;}
+  .spg-table tbody tr{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));}
+  .spg-table tbody td[data-label="Valor"]{font-size:15px;}
+  .spg-table tbody td[data-label="Pedido"],.spg-table tbody td[data-label="Código"]{grid-column:1/-1;}
+}
