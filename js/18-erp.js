@@ -1718,134 +1718,213 @@ const _erpGrid = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(150p
 // grava 'Sim'/'Não', Passagens grava 'Pago'/'Pendente') — normaliza aqui.
 const _erpPago = (v) => v === 'Sim' || v === 'Pago';
 
+// ── Painel do Frete (indicadores) ───────────────────────────────────────────────────────────
+// Visão por período (este mês / 3 meses / ano / tudo) com comparação com o período anterior,
+// meta do mês (Metas do Frete), gasto dos últimos 12 meses, ranking único de freteiros, rotas,
+// motivos, cumprimento de carga e uma faixa "Atenção" com o que precisa de ação.
+// Fretes cancelados não entram em nenhum número. Imprimir/PDF: botão do topo (window.print).
+let _frtIndPer = 'mes';
+const _FRT_MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const _frtP2 = n => String(n).padStart(2, '0');
+const _frtYmd = d => `${d.getFullYear()}-${_frtP2(d.getMonth() + 1)}-${_frtP2(d.getDate())}`;
+const _frtYm = (a, m) => { const d = new Date(a, m, 1); return `${d.getFullYear()}-${_frtP2(d.getMonth() + 1)}`; };
+const _frtMesRot = ym => { const [a, m] = ym.split('-'); return `${_FRT_MESES[+m - 1]}/${a.slice(2)}`; };
+const _frtPct = (v, t) => (t > 0 ? Math.round(v / t * 100) : null);
+const _frtMil = n => { n = Number(n) || 0; return n >= 1000 ? (n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(Math.round(n)); };
+
+function _frtDia(f) { // 'YYYY-MM-DD' do frete (data do frete; sem ela, a de criação)
+  let v = f.data || f.createdAt;
+  if (!v) return '';
+  if (v.toDate) { try { v = v.toDate(); } catch (e) { return ''; } }
+  if (v instanceof Date) return isNaN(v) ? '' : _frtYmd(v);
+  const m = String(v).match(/^\d{4}-\d{2}-\d{2}/);
+  return m ? m[0] : '';
+}
+// Entregue no prazo? (mesmo critério do KPI da Diretoria: data real de entrega no histórico × previsão)
+function _frtNoPrazo(f) {
+  if (f.status !== 'entregue' || !f.previsaoEntrega) return null;
+  const hist = Array.isArray(f.historico) ? f.historico : [];
+  const ent = hist.slice().reverse().find(h => h && h.status === 'entregue');
+  const real = ent ? String(ent.data || '').slice(0, 10) : '';
+  if (!real) return null;
+  return real <= String(f.previsaoEntrega).slice(0, 10);
+}
+function _frtFaixas(p) {
+  const n = new Date(), y = n.getFullYear(), m = n.getMonth();
+  if (p === 'mes') return { ini: _frtYm(y, m) + '-01', fim: _frtYm(y, m) + '-31', aIni: _frtYm(y, m - 1) + '-01', aFim: _frtYm(y, m - 1) + '-31', rotAnt: 'mês anterior', titulo: `${_frtMesRot(_frtYm(y, m))}` };
+  if (p === '3m') return { ini: _frtYm(y, m - 2) + '-01', fim: _frtYm(y, m) + '-31', aIni: _frtYm(y, m - 5) + '-01', aFim: _frtYm(y, m - 3) + '-31', rotAnt: '3 meses anteriores', titulo: `${_frtMesRot(_frtYm(y, m - 2))} a ${_frtMesRot(_frtYm(y, m))}` };
+  if (p === 'ano') return { ini: `${y}-01-01`, fim: `${y}-12-31`, aIni: `${y - 1}-01-01`, aFim: `${y - 1}-12-31`, rotAnt: 'ano anterior', titulo: String(y) };
+  return { ini: '0000-01-01', fim: '9999-12-31', aIni: null, aFim: null, rotAnt: '', titulo: 'todo o histórico' };
+}
+function _frtResumo(list) {
+  const r = { qtd: list.length, total: 0, aPagar: 0, aPagarQtd: 0, ok: 0, tot: 0 };
+  list.forEach(f => {
+    const v = Number(f.valor) || 0; r.total += v;
+    if (frtFaltaPagar(f)) { const rest = Math.max(0, v - (Number(f.valorPago) || 0)); if (rest > 0) { r.aPagar += rest; r.aPagarQtd++; } }
+    const np = _frtNoPrazo(f); if (np != null) { r.tot++; if (np) r.ok++; }
+  });
+  r.ticket = r.qtd ? r.total / r.qtd : 0;
+  return r;
+}
+function _frtDelta(at, ant, subeRuim) {
+  if (ant == null || !(ant > 0)) return '';
+  const d = (at - ant) / ant * 100;
+  if (Math.abs(d) < 0.5) return '<span class="frtp-delta">= igual</span>';
+  const sobe = d > 0, cls = subeRuim == null ? '' : (sobe === subeRuim ? 'ruim' : 'bom');
+  return `<span class="frtp-delta ${cls}">${sobe ? '▲' : '▼'} ${Math.abs(Math.round(d))}%</span>`;
+}
+const _frtCorPct = (v, ok = 90, medio = 70) => (v >= ok ? 'var(--ok)' : v >= medio ? 'var(--warn)' : 'var(--danger)');
+function _frtKpi(rotulo, valor, sub) {
+  return `<div class="frtp-kpi"><div class="l">${rotulo}</div><div class="v">${valor}</div><div class="s">${sub || '&nbsp;'}</div></div>`;
+}
+function _frtLista(pares, fmt, cor) { // [[rótulo, valor, sub?]] → barras horizontais
+  if (!pares.length) return '<div class="frtp-vazio">Sem dados no período.</div>';
+  const max = Math.max(1, ...pares.map(p => Number(p[1]) || 0));
+  return pares.map(([lab, val, sub, c]) => `<div class="frtp-li">
+    <div class="t"><span title="${frtEsc(lab)}">${frtEsc(lab)}${sub ? ` <small>${frtEsc(sub)}</small>` : ''}</span><b>${fmt(val)}</b></div>
+    <div class="b"><div style="width:${((Number(val) || 0) / max * 100).toFixed(1)}%;background:${c || cor || 'var(--lumen)'};"></div></div></div>`).join('');
+}
+function frtIndPeriodo(p) { _frtIndPer = p; loadFrtIndicadores(); }
+function frtIndAtualizar() { _fretesCache = []; loadFrtIndicadores(); }
+function frtIndImprimir() {
+  const escuro = document.body.classList.contains('dark-mode');
+  document.body.classList.add('frt-imprimindo');
+  if (escuro) document.body.classList.remove('dark-mode');
+  const volta = () => { document.body.classList.remove('frt-imprimindo'); if (escuro) document.body.classList.add('dark-mode'); window.removeEventListener('afterprint', volta); };
+  window.addEventListener('afterprint', volta);
+  setTimeout(() => window.print(), 150);
+}
+Object.assign(window, { frtIndPeriodo, frtIndAtualizar, frtIndImprimir });
+
 async function loadFrtIndicadores() {
   const cont = document.getElementById('frt-ind-conteudo');
   if (!cont) return;
   try {
     if (!_fretesCache.length) { const snap = await db.collection('fretes').get(); _fretesCache = snap.docs.map(d => ({ id: d.id, ...d.data() })); }
-    const fs = _fretesCache;
-    const qtd = fs.length;
-    const total = fs.reduce((s, f) => s + (Number(f.valor) || 0), 0);
-    const pago = fs.filter(f => f.statusPag === 'pago').reduce((s, f) => s + (Number(f.valor) || 0), 0);
-    const ticket = qtd ? total / qtd : 0;
-    const avals = fs.map(f => f.avaliacao && Number(f.avaliacao.media)).filter(v => v > 0);
-    const avg = avals.length ? avals.reduce((a, b) => a + b, 0) / avals.length : 0;
-    const porFret = {}; fs.forEach(f => { const n = f.freteiroNome || '—'; porFret[n] = (porFret[n] || 0) + (Number(f.valor) || 0); });
-    const topFret = Object.entries(porFret).sort((a, b) => b[1] - a[1]).slice(0, 6);
-    const porMes = {}; fs.forEach(f => { const m = frtMesDaData(f.data || f.createdAt); if (m) porMes[m] = (porMes[m] || 0) + (Number(f.valor) || 0); });
-    const meses = Object.entries(porMes).sort((a, b) => a[0].localeCompare(b[0])).slice(-6);
+    let metas = [];
+    try { const ms = await db.collection('fretes_metas').get(); metas = ms.docs.map(d => d.data()).filter(m => m.mes).sort((a, b) => String(a.mes).localeCompare(String(b.mes))); } catch (e) { console.warn('painel frete: sem metas', e); }
+    // Meta mensal de um mês = a do próprio mês; sem ela, vale a última cadastrada antes (a meta segue valendo até mudar).
+    const metaDe = ym => { let v = 0; metas.forEach(m => { if (String(m.mes) <= ym && Number(m.mensal) > 0) v = Number(m.mensal); }); return v; };
 
-    // % de entregas no prazo por freteiro — mesmo critério do KPI do
-    // Dashboard (Diretoria): data real de entrega (histórico) vs.
-    // previsaoEntrega. Só entra frete entregue com previsão cadastrada.
-    const porFretPrazo = {}; // { nome: {noPrazo, total} }
-    fs.forEach(f => {
-      if (f.status !== 'entregue' || !f.previsaoEntrega) return;
-      const hist = Array.isArray(f.historico) ? f.historico : [];
-      const ent = hist.slice().reverse().find(h => h && h.status === 'entregue');
-      const dataReal = ent ? String(ent.data || '').slice(0, 10) : null;
-      if (!dataReal) return;
-      const nome = f.freteiroNome || '—';
-      if (!porFretPrazo[nome]) porFretPrazo[nome] = { noPrazo: 0, total: 0 };
-      porFretPrazo[nome].total++;
-      if (dataReal <= f.previsaoEntrega) porFretPrazo[nome].noPrazo++;
+    const ativos = _fretesCache.filter(f => f.status !== 'cancelado');
+    const hoje = _frtYmd(new Date());
+    const fx = _frtFaixas(_frtIndPer);
+    const noPer = (f, a, b) => { const d = _frtDia(f); return d && d >= a && d <= b; };
+    const per = ativos.filter(f => noPer(f, fx.ini, fx.fim));
+    const ant = fx.aIni ? ativos.filter(f => noPer(f, fx.aIni, fx.aFim)) : null;
+    const R = _frtResumo(per), A = ant ? _frtResumo(ant) : null;
+    const n = new Date(), y = n.getFullYear(), m = n.getMonth(), mesAtual = _frtYm(y, m);
+
+    // ── Meta do mês corrente ──
+    const gastoMes = ativos.filter(f => _frtDia(f).slice(0, 7) === mesAtual).reduce((s, f) => s + (Number(f.valor) || 0), 0);
+    const metaMes = metaDe(mesAtual), pctMeta = _frtPct(gastoMes, metaMes);
+    const corMeta = pctMeta == null ? 'var(--lumen)' : pctMeta > 100 ? 'var(--danger)' : pctMeta >= 80 ? 'var(--warn)' : 'var(--ok)';
+    const kMeta = metaMes > 0
+      ? `<div class="frtp-kpi"><div class="l">🎯 Meta de ${_frtMesRot(mesAtual)}</div><div class="v" style="color:${corMeta};">${pctMeta}%</div>
+          <div class="frtp-prog"><div style="width:${Math.min(100, pctMeta)}%;background:${corMeta};"></div></div>
+          <div class="s">${frtBRL(gastoMes)} de ${frtBRL(metaMes)}${gastoMes <= metaMes ? ` · restam ${frtBRL(metaMes - gastoMes)}` : ` · estourou ${frtBRL(gastoMes - metaMes)}`}</div></div>`
+      : _frtKpi('🎯 Meta do mês', '—', 'Sem meta cadastrada (Metas do Frete)');
+    const pPrazo = _frtPct(R.ok, R.tot), pPrazoAnt = A ? _frtPct(A.ok, A.tot) : null;
+
+    const kpis = `<div class="frtp-kpis">
+      ${_frtKpi('💰 Gasto no período', frtBRL(R.total), `${_frtDelta(R.total, A && A.total, true)}${A ? ` <span class="frtp-vs">vs ${fx.rotAnt}</span>` : ''}`)}
+      ${kMeta}
+      ${_frtKpi('🚚 Fretes', R.qtd.toLocaleString('pt-BR'), `ticket médio ${frtBRL(R.ticket)} ${A ? _frtDelta(R.ticket, A.ticket, true) : ''}`)}
+      ${_frtKpi('⏳ A pagar', frtBRL(R.aPagar), R.aPagarQtd ? `${R.aPagarQtd} ${R.aPagarQtd === 1 ? 'frete' : 'fretes'} em aberto` : 'tudo em dia')}
+      ${_frtKpi('⏱️ Entregas no prazo', pPrazo == null ? '—' : `<span style="color:${_frtCorPct(pPrazo)};">${pPrazo}%</span>`, pPrazo == null ? 'sem entregas com previsão' : `${R.ok} de ${R.tot} entregas${pPrazoAnt != null ? ` · antes ${pPrazoAnt}%` : ''}`)}
+    </div>`;
+
+    // ── Atenção ──
+    const alertas = [];
+    const lim30 = new Date(); lim30.setDate(lim30.getDate() - 30); const dia30 = _frtYmd(lim30);
+    const venc = ativos.filter(f => frtFaltaPagar(f) && (Number(f.valor) || 0) - (Number(f.valorPago) || 0) > 0 && _frtDia(f) && _frtDia(f) < dia30);
+    if (venc.length) alertas.push(`<a class="frtp-al danger" onclick="goPageMobile('frt-pagamento')" title="Ir para Solicitar Pagamento">💸 <b>${venc.length}</b> ${venc.length === 1 ? 'frete' : 'fretes'} com pagamento em aberto há mais de 30 dias · ${frtBRL(venc.reduce((s, f) => s + (Number(f.valor) || 0) - (Number(f.valorPago) || 0), 0))}</a>`);
+    const atras = ativos.filter(f => ['solicitado', 'aguardando_conferencia', 'transporte'].includes(f.status) && f.previsaoEntrega && String(f.previsaoEntrega).slice(0, 10) < hoje);
+    if (atras.length) alertas.push(`<a class="frtp-al warn" onclick="goPageMobile('frt-lista')" title="Ir para a lista de fretes">🚛 <b>${atras.length}</b> ${atras.length === 1 ? 'frete atrasado' : 'fretes atrasados'} (previsão vencida): ${frtEsc(atras.slice(0, 4).map(f => f.code || '—').join(', '))}${atras.length > 4 ? '…' : ''}</a>`);
+
+    // ── Gasto por mês (12 meses, independe do filtro) ──
+    const meses12 = Array.from({ length: 12 }, (_, i) => _frtYm(y, m - 11 + i));
+    const porMes = {}; ativos.forEach(f => { const k = _frtDia(f).slice(0, 7); if (k) porMes[k] = (porMes[k] || 0) + (Number(f.valor) || 0); });
+    const maxV = Math.max(1, ...meses12.map(k => Math.max(porMes[k] || 0, metaDe(k))));
+    const colunas = meses12.map(k => {
+      const v = porMes[k] || 0, mt = metaDe(k), acima = mt > 0 && v > mt;
+      return `<div class="frtp-col" title="${_frtMesRot(k)}: ${frtBRL(v)}${mt ? ` · meta ${frtBRL(mt)}` : ''}">
+        <div class="area">${mt ? `<div class="meta" style="bottom:${(mt / maxV * 88).toFixed(1)}%;"></div>` : ''}<div class="bar${acima ? ' acima' : ''}" style="height:${(v / maxV * 88).toFixed(1)}%;">${v ? `<span>${_frtMil(v)}</span>` : ''}</div></div>
+        <div class="lab${k === mesAtual ? ' atual' : ''}">${_frtMesRot(k)}</div></div>`;
+    }).join('');
+
+    // ── Ranking de freteiros (no período) ──
+    const porF = {};
+    per.forEach(f => {
+      const nome = f.freteiroNome || '—', o = porF[nome] || (porF[nome] = { nome, qtd: 0, v: 0, ok: 0, tot: 0, av: [] });
+      o.qtd++; o.v += Number(f.valor) || 0;
+      const np = _frtNoPrazo(f); if (np != null) { o.tot++; if (np) o.ok++; }
+      const a = f.avaliacao && Number(f.avaliacao.media); if (a > 0) o.av.push(a);
     });
-    const prazoPares = Object.entries(porFretPrazo)
-      .map(([nome, v]) => [`${nome} (${v.noPrazo}/${v.total})`, Math.round((v.noPrazo / v.total) * 100)])
-      .sort((a, b) => b[1] - a[1]);
+    const rank = Object.values(porF).sort((a, b) => b.v - a.v);
+    const linhaRank = (o, i) => {
+      const pp = _frtPct(o.ok, o.tot), av = o.av.length ? o.av.reduce((s, x) => s + x, 0) / o.av.length : null;
+      return `<tr class="${i >= 8 ? 'frtp-extra' : ''}"><td>${frtEsc(o.nome)}</td><td class="n">${o.qtd}</td>
+        <td class="n"><b>${frtBRL(o.v)}</b> <small>${_frtPct(o.v, R.total) ?? 0}%</small></td><td class="n">${frtBRL(o.v / o.qtd)}</td>
+        <td class="n">${pp == null ? '<span class="frtp-mudo">—</span>' : `<b style="color:${_frtCorPct(pp)};">${pp}%</b> <small>${o.ok}/${o.tot}</small>`}</td>
+        <td class="n">${av == null ? '<span class="frtp-mudo">—</span>' : '⭐ ' + av.toFixed(1)}</td></tr>`;
+    };
+    const tabRank = rank.length ? `<table class="frtp-tab"><thead><tr><th>Freteiro</th><th class="n">Fretes</th><th class="n">Valor</th><th class="n">Ticket</th><th class="n">No prazo</th><th class="n">Avaliação</th></tr></thead>
+      <tbody>${rank.map(linhaRank).join('')}</tbody></table>
+      ${rank.length > 8 ? `<button class="btn btn-outline btn-sm frtp-more frt-no-print" onclick="const t=this.previousElementSibling;t.classList.toggle('aberto');this.textContent=t.classList.contains('aberto')?'Mostrar só os 8 maiores':'Ver os outros ${rank.length - 8} freteiros'">Ver os outros ${rank.length - 8} freteiros</button>` : ''}` : '<div class="frtp-vazio">Nenhum frete no período.</div>';
 
-    // Cumprimento de Carga por casa de origem — indicador de desempenho do
-    // estoquista, alimentado pela Conferência de Carga (planejado × carregado).
-    // Só entram fretes já conferidos. A atribuição usa a(s) transferência(s)
-    // vinculada(s) ao frete: se todas vêm da mesma casa/mesmo criador, atribui
-    // a ela(e); se o frete juntou origens ou responsáveis diferentes, cai em
-    // "Múltiplas origens"/"Múltiplos responsáveis" — errar a atribuição seria
-    // pior do que deixar agrupado.
-    const conferidos = fs.filter(f => f.taxaCumprimento != null && Array.isArray(f.transferenciasIds) && f.transferenciasIds.length);
-    let cargaCumprimentoHTML = 'Nenhuma conferência de carga registrada ainda.';
-    let itensFaltantesHTML = '';
-    let taxaMediaCarga = null;
-    if (conferidos.length) {
-      const idsUnicos = [...new Set(conferidos.flatMap(f => f.transferenciasIds))];
-      const transfSnaps = await Promise.all(idsUnicos.map(tid => db.collection('transferencias').doc(tid).get()));
-      const transfMap = {};
-      transfSnaps.forEach(s => { if (s.exists) transfMap[s.id] = s.data(); });
+    // ── Rotas e motivos ──
+    const agrupa = (fn) => { const g = {}; per.forEach(f => { const k = fn(f); const kk = k.trim().toLowerCase(); const o = g[kk] || (g[kk] = { lab: k.trim(), v: 0, q: 0 }); o.v += Number(f.valor) || 0; o.q++; }); return Object.values(g).sort((a, b) => b.v - a.v).slice(0, 6).map(o => [o.lab, o.v, `${o.q}×`]); };
+    const rotas = agrupa(f => `${f.origem || '—'} → ${f.destino || '—'}`);
+    const motivos = agrupa(f => f.motivo || 'Não informado');
 
-      const porCasa = {}; // casa -> { soma, count }
-      const itensFaltantes = [];
-      conferidos.forEach(f => {
-        const transfs = f.transferenciasIds.map(id => transfMap[id]).filter(Boolean);
-        const origens = [...new Set(transfs.map(t => t.origem || '—'))];
-        const criadores = [...new Set(transfs.map(t => t.criadaPor || '—'))];
-        const casa = origens.length === 1 ? origens[0] : 'Múltiplas origens';
-        const responsavel = criadores.length === 1 ? criadores[0] : 'Múltiplos responsáveis';
-
-        const alvo = porCasa[casa] || (porCasa[casa] = { soma: 0, count: 0 });
-        alvo.soma += Number(f.taxaCumprimento) || 0;
-        alvo.count++;
-
-        (f.itensCarregados || []).forEach(it => {
-          if ((Number(it.carregado) || 0) < (Number(it.planejado) || 0)) {
-            itensFaltantes.push({ data: f.data, code: f.code, casa, responsavel, nome: it.nome, planejado: it.planejado, carregado: it.carregado });
-          }
+    // ── Cumprimento de carga (Conferência de Carga) no período ──
+    let cargaHTML = '<div class="frtp-vazio">Nenhuma conferência de carga no período.</div>', faltantesHTML = '', cargasBaixas = 0, mediaCarga = null;
+    try {
+      const conferidos = per.filter(f => f.taxaCumprimento != null && Array.isArray(f.transferenciasIds) && f.transferenciasIds.length);
+      if (conferidos.length) {
+        const ids = [...new Set(conferidos.flatMap(f => f.transferenciasIds))];
+        const snaps = await Promise.all(ids.map(tid => db.collection('transferencias').doc(tid).get()));
+        const tmap = {}; snaps.forEach(s => { if (s.exists) tmap[s.id] = s.data(); });
+        const porCasa = {}, falt = [];
+        conferidos.forEach(f => {
+          const ts = f.transferenciasIds.map(id => tmap[id]).filter(Boolean);
+          const origens = [...new Set(ts.map(t => t.origem || '—'))], criadores = [...new Set(ts.map(t => t.criadaPor || '—'))];
+          const casa = origens.length === 1 ? origens[0] : 'Múltiplas origens', resp = criadores.length === 1 ? criadores[0] : 'Múltiplos responsáveis';
+          const al = porCasa[casa] || (porCasa[casa] = { s: 0, c: 0 }); al.s += Number(f.taxaCumprimento) || 0; al.c++;
+          if ((Number(f.taxaCumprimento) || 0) < 95) cargasBaixas++;
+          (f.itensCarregados || []).forEach(it => { if ((Number(it.carregado) || 0) < (Number(it.planejado) || 0)) falt.push({ data: f.data, code: f.code, casa, resp, nome: it.nome, pl: it.planejado, ca: it.carregado }); });
         });
-      });
-
-      taxaMediaCarga = Math.round(conferidos.reduce((s, f) => s + (Number(f.taxaCumprimento) || 0), 0) / conferidos.length);
-
-      const paresCasa = Object.entries(porCasa)
-        .map(([casa, v]) => [`${casa} (${v.count})`, Math.round(v.soma / v.count)])
-        .sort((a, b) => a[1] - b[1]); // pior primeiro — é o que precisa de atenção
-      cargaCumprimentoHTML = paresCasa.map(([lab, val]) => {
-        const cor = val >= 95 ? 'var(--ok,#059669)' : val >= 70 ? 'var(--warn,#d97706)' : 'var(--danger,#dc2626)';
-        return `<div style="margin-bottom:8px;">
-          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:2px;gap:8px;"><span>${frtEsc(lab)}</span><b style="color:${cor};">${val}%</b></div>
-          <div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden;"><div style="height:100%;width:${Math.min(100, val)}%;background:${cor};"></div></div>
-        </div>`;
-      }).join('');
-
-      if (itensFaltantes.length) {
-        itensFaltantesHTML = `
-        <div class="card" style="margin-top:16px;">
-          <div class="card-header"><b>⚠️ Itens não carregados (histórico da Conferência de Carga)</b></div>
-          <div class="table-wrap">
-            <table class="fin-table">
-              <thead><tr><th>Data</th><th>Frete</th><th>Origem</th><th>Responsável</th><th>Produto</th><th style="text-align:right;">Planejado</th><th style="text-align:right;">Carregado</th><th style="text-align:right;">Faltou</th></tr></thead>
-              <tbody>
-                ${itensFaltantes.sort((a, b) => String(b.data || '').localeCompare(String(a.data || ''))).map(it => `
-                  <tr>
-                    <td>${frtEsc(it.data || '—')}</td>
-                    <td>${frtEsc(it.code || '—')}</td>
-                    <td>${frtEsc(it.casa)}</td>
-                    <td>${frtEsc(it.responsavel)}</td>
-                    <td>${frtEsc(it.nome)}</td>
-                    <td style="text-align:right;">${it.planejado}</td>
-                    <td style="text-align:right;">${it.carregado}</td>
-                    <td style="text-align:right;color:var(--danger,#dc2626);font-weight:700;">${it.planejado - it.carregado}</td>
-                  </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>`;
+        mediaCarga = Math.round(conferidos.reduce((s, f) => s + (Number(f.taxaCumprimento) || 0), 0) / conferidos.length);
+        const pares = Object.entries(porCasa).map(([casa, v]) => [casa, Math.round(v.s / v.c), `${v.c}×`, _frtCorPct(Math.round(v.s / v.c), 95, 70)]).sort((a, b) => a[1] - b[1]);
+        cargaHTML = _frtLista(pares, v => v + '%');
+        if (falt.length) faltantesHTML = `<details class="frtp-card frtp-det"><summary>⚠️ Itens não carregados no período (${falt.length})</summary>
+          <div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Data</th><th>Frete</th><th>Origem</th><th>Responsável</th><th>Produto</th><th class="n">Planejado</th><th class="n">Carregado</th><th class="n">Faltou</th></tr></thead><tbody>
+          ${falt.sort((a, b) => String(b.data || '').localeCompare(String(a.data || ''))).map(it => `<tr><td>${frtEsc(frtDataBR(it.data))}</td><td>${frtEsc(it.code || '—')}</td><td>${frtEsc(it.casa)}</td><td>${frtEsc(it.resp)}</td><td>${frtEsc(it.nome)}</td><td class="n">${it.pl}</td><td class="n">${it.ca}</td><td class="n" style="color:var(--danger);font-weight:700;">${it.pl - it.ca}</td></tr>`).join('')}
+          </tbody></table></div></details>`;
       }
-    }
+    } catch (e) { console.warn('painel frete: carga', e); cargaHTML = '<div class="frtp-vazio">Não foi possível ler as conferências de carga.</div>'; }
+    if (cargasBaixas) alertas.push(`<span class="frtp-al warn">📋 <b>${cargasBaixas}</b> ${cargasBaixas === 1 ? 'carga conferida' : 'cargas conferidas'} abaixo de 95% no período</span>`);
+    const faixaAtencao = alertas.length ? `<div class="frtp-alertas">${alertas.join('')}</div>` : `<div class="frtp-alertas"><span class="frtp-al ok">✅ Nada pedindo atenção agora</span></div>`;
 
+    const seg = [['mes', 'Este mês'], ['3m', '3 meses'], ['ano', 'Este ano'], ['tudo', 'Tudo']].map(([k, t]) => `<button class="${_frtIndPer === k ? 'on' : ''}" onclick="frtIndPeriodo('${k}')">${t}</button>`).join('');
     cont.innerHTML = `
-      <div style="${_erpGrid}">
-        ${_erpStat('🚚 Fretes', qtd)}
-        ${_erpStat('💰 Valor total', frtBRL(total))}
-        ${_erpStat('✅ Pago', frtBRL(pago), '', 'stat-card-ok')}
-        ${_erpStat('⏳ Pendente', frtBRL(total - pago), '', 'stat-card-warn')}
-        ${_erpStat('🎫 Ticket médio', frtBRL(ticket))}
-        ${_erpStat('⭐ Avaliação média', avg ? avg.toFixed(1) : '—', avals.length + ' avaliados')}
+      <div class="frtp-head">
+        <div class="frtp-seg frt-no-print">${seg}</div>
+        <div class="frt-no-print" style="display:flex;gap:6px;"><button class="btn btn-outline btn-sm" onclick="frtIndAtualizar()" title="Recarregar os dados">🔄 Atualizar</button><button class="btn btn-outline btn-sm" onclick="frtIndImprimir()" title="Imprimir ou salvar em PDF">🖨️ Imprimir / PDF</button></div>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
-        <div class="card"><div class="card-header"><b>Top freteiros (valor)</b></div><div class="card-body">${topFret.length ? _erpBarras(topFret, frtBRL) : '—'}</div></div>
-        <div class="card"><div class="card-header"><b>Valor por mês</b></div><div class="card-body">${meses.length ? _erpBarras(meses, frtBRL) : '—'}</div></div>
-        <div class="card"><div class="card-header"><b>% no prazo por freteiro</b></div><div class="card-body">${prazoPares.length ? _erpBarras(prazoPares, v => v + '%') : 'Sem fretes entregues com previsão cadastrada ainda.'}</div></div>
-        <div class="card"><div class="card-header"><b>📋 Cumprimento de carga por casa de origem${taxaMediaCarga != null ? ` (média geral: ${taxaMediaCarga}%)` : ''}</b></div><div class="card-body">${cargaCumprimentoHTML}</div></div>
+      <div class="frtp-print-only"><h2 style="margin:0 0 2px;">🚚 Painel do Frete</h2><div style="font-size:12px;color:#555;margin-bottom:10px;">Período: ${frtEsc(fx.titulo)} · gerado em ${new Date().toLocaleDateString('pt-BR')} · fretes cancelados não entram</div></div>
+      ${kpis}
+      ${faixaAtencao}
+      <div class="frtp-card"><div class="frtp-title">Gasto por mês <small>últimos 12 meses · ${metas.length ? 'linha tracejada = meta mensal · barra âmbar = acima da meta' : 'cadastre metas em "Metas do Frete" para ver a linha'}</small></div>
+        <div class="frtp-chart">${colunas}</div></div>
+      <div class="frtp-card"><div class="frtp-title">Freteiros <small>${frtEsc(fx.titulo)}</small></div>${tabRank}</div>
+      <div class="frtp-grid">
+        <div class="frtp-card"><div class="frtp-title">Rotas que mais gastam <small>${frtEsc(fx.titulo)}</small></div>${_frtLista(rotas, frtBRL)}</div>
+        <div class="frtp-card"><div class="frtp-title">Gasto por motivo <small>${frtEsc(fx.titulo)}</small></div>${_frtLista(motivos, frtBRL)}</div>
+        <div class="frtp-card"><div class="frtp-title">Cumprimento de carga${mediaCarga != null ? ` <small>média ${mediaCarga}%</small>` : ''}</div>${cargaHTML}</div>
       </div>
-      ${itensFaltantesHTML}`;
+      ${faltantesHTML}`;
   } catch (e) { cont.innerHTML = `<div class="card"><div class="card-body" style="color:var(--danger,#dc2626);">Erro: ${frtEsc(e.message)}</div></div>`; }
 }
 window.loadFrtIndicadores = loadFrtIndicadores;
