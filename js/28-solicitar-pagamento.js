@@ -183,6 +183,7 @@ async function spgCarregar(k) {
   const tb = document.getElementById(`spg-${k}-tbody`);
   if (tb) tb.innerHTML = `<tr><td colspan="${_spgColspan(c)}" style="text-align:center;padding:24px;color:var(--text-muted);">Carregando…</td></tr>`;
   st.sel = new Set();
+  _spgResumo(k);
   try {
     if (k === 'pas' && typeof _pasCache !== 'undefined' && !_pasCache.length && typeof loadPasSolic === 'function') { try { await loadPasSolic(); } catch (e) { /* só enriquece a lista */ } }
     const snap = await db.collection('compras_financeiro').where('modulo', '==', c.modulo).where('aguardaSolicitacao', '==', true).get();
@@ -455,7 +456,75 @@ function spgAtualizarBotoes(k) {
   if (k === 'var' && ju) { ju.disabled = n < 2; ju.innerHTML = `🔗 Juntar pagamentos (${n})`; }
   const todos = document.getElementById(`spg-${k}-todos`);
   if (todos) { const vis = _spgVisiveis(k); todos.checked = vis.length > 0 && vis.every(l => st.sel.has(l.id)); }
+  _spgResumo(k);
 }
+
+// ── Resumo dos selecionados: barra presa no rodapé com quantidade, valor e pendências ──
+function _spgVencData(v) {
+  const s = String(v || '').trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(s); if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+  return null;
+}
+function _spgResumo(k) {
+  const pagina = document.getElementById('page-' + _SPG[k].pagina);
+  if (!pagina) return;
+  let box = document.getElementById(`spg-${k}-resumo`);
+  if (!box) { box = document.createElement('div'); box.id = `spg-${k}-resumo`; box.className = 'spg-resumo'; pagina.appendChild(box); }
+  const c = _SPG[k], st = _spgEstado[k];
+  const sel = st.lista.filter(l => st.sel.has(l.id));
+  box.style.display = sel.length ? '' : 'none';
+  if (!sel.length) { box.innerHTML = ''; st.verResumo = false; return; }
+  const soma = a => a.reduce((s, l) => s + (Number(l.valor) || 0), 0);
+  const grupos = {};
+  sel.forEach(l => { const f = String(l.fornecedor || '').trim() || '—'; (grupos[f] = grupos[f] || []).push(l); });
+  const forns = Object.entries(grupos).sort((a, b) => soma(b[1]) - soma(a[1]));
+  const destinos = new Set(sel.map(l => String(l.destinatario || '').trim()).filter(Boolean));
+  const unDest = k === 'var' ? 'setor(es)' : k === 'seg' ? 'evento(s)' : 'casa(s)';
+  const chip = (txt, tipo) => `<span class="spg-chip${tipo ? ' ' + tipo : ''}">${txt}</span>`;
+  const chips = [chip(forns.length === 1 ? `🏢 ${frtEsc(forns[0][0])}` : `🏢 ${forns.length} fornecedores`)];
+  if (k !== 'pas' && destinos.size) chips.push(chip(`🏠 ${destinos.size} ${unDest}`));
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const datas = sel.map(l => _spgVencData(l.vencimentoStr)).filter(Boolean).sort((a, b) => a - b);
+  const vencidos = datas.filter(d => d < hoje).length;
+  if (datas.length) chips.push(chip(`📅 1º vencimento ${datas[0].toLocaleDateString('pt-BR')}`));
+  if (vencidos) chips.push(chip(`⏰ ${vencidos} vencido(s)`, 'danger'));
+  if (datas.length < sel.length) chips.push(chip(`${sel.length - datas.length} sem vencimento`, 'warn'));
+  if (c.nf) {
+    const sem = sel.filter(l => !l._temNF).length;
+    const dif = sel.filter(l => l._temNF && l._nfValor > 0 && Math.abs(l._nfValor - (l.parcelaTotal > 1 ? (Number(l.valorTotalPedido) || Number(l.valor) || 0) : (Number(l.valor) || 0))) >= 0.01).length;
+    chips.push(chip(`📄 ${sel.length - sem} com NF`, sem ? '' : 'ok'));
+    if (sem) chips.push(chip(`⚠️ ${sem} sem NF`, 'warn'));
+    if (dif) chips.push(chip(`⚠️ ${dif} com NF diferente do valor`, 'danger'));
+  }
+  const incompletos = _spgIncompletas(k).length;
+  if (incompletos) chips.push(chip(`✏️ ${incompletos} sem categoria ou centro de custo`, 'danger'));
+  const visiveis = new Set(_spgVisiveis(k).map(l => l.id));
+  const ocultos = sel.filter(l => !visiveis.has(l.id)).length;
+  if (ocultos) chips.push(chip(`👁 ${ocultos} fora do filtro atual`, 'warn'));
+  const detalhe = !st.verResumo ? '' : `<div class="spg-resumo-det">${forns.map(([f, a]) => `
+    <div class="spg-resumo-forn"><span>${frtEsc(f)} <small>${a.length} lançamento(s)</small></span><b>${frtBRL(soma(a))}</b></div>
+    ${a.map(l => `<div class="spg-resumo-item">
+      <span>${frtEsc(l.pedidoRef || '—')}${l.parcelaTotal > 1 ? ` (${l.parcelaNum}/${l.parcelaTotal})` : ''} · ${frtEsc(l.destinatario || '—')} · vence ${frtEsc(vencBR(l.vencimentoStr) || '—')}${c.nf && !l._temNF ? ' · ⚠️ sem NF' : ''}</span>
+      <span>${frtBRL(l.valor)} <button type="button" onclick="spgTirarDaSelecao('${k}','${l.id}')" title="Tirar da seleção">✕</button></span>
+    </div>`).join('')}`).join('')}</div>`;
+  const rolagem = box.querySelector('.spg-resumo-det')?.scrollTop || 0;
+  box.innerHTML = `${detalhe}
+    <div class="spg-resumo-linha">
+      <div class="spg-resumo-total"><small>${sel.length} selecionado(s)</small><b>${frtBRL(soma(sel))}</b></div>
+      <div class="spg-resumo-chips">${chips.join('')}</div>
+      <div class="spg-resumo-botoes">
+        <button class="btn btn-outline btn-sm" onclick="spgVerResumo('${k}')">${st.verResumo ? '▾ Ocultar detalhes' : '▴ Ver detalhes'}</button>
+        <button class="btn btn-outline btn-sm" onclick="spgLimparSelecao('${k}')">Limpar seleção</button>
+        <button class="btn btn-primary btn-sm" onclick="spgMarcarSolicitados('${k}')">Marcar como solicitados</button>
+      </div>
+    </div>`;
+  const det = box.querySelector('.spg-resumo-det'); if (det) det.scrollTop = rolagem;
+}
+function spgVerResumo(k) { _spgEstado[k].verResumo = !_spgEstado[k].verResumo; _spgResumo(k); }
+function spgLimparSelecao(k) { _spgEstado[k].sel = new Set(); spgRenderizar(k); }
+function spgTirarDaSelecao(k, id) { _spgEstado[k].sel.delete(id); spgRenderizar(k); }
+window.spgVerResumo = spgVerResumo; window.spgLimparSelecao = spgLimparSelecao; window.spgTirarDaSelecao = spgTirarDaSelecao;
 // ── Exclusão definitiva de lançamentos de pedidos cancelados (dupla confirmação) ──
 // Só admin/coordenador. Passos: (1) revisar e marcar na janela, (2) digitar EXCLUIR,
 // (3) o sistema baixa um backup JSON antes de apagar e reconfere cada lançamento no banco.

@@ -1409,6 +1409,27 @@ table { min-width: 0 !important; }
   .spg-table tbody td[data-label="Pedido"],.spg-table tbody td[data-label="Código"]{grid-column:1/-1;}
 }
 
+/* Solicitar Pagamento: resumo dos selecionados preso no rodapé */
+.spg-resumo{position:sticky;bottom:8px;z-index:40;margin-top:12px;background:var(--surface);border:2px solid var(--lumen);border-radius:14px;box-shadow:0 -6px 24px rgba(0,0,0,.28);}
+.spg-resumo-linha{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 14px;}
+.spg-resumo-total small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--text-muted);}
+.spg-resumo-total b{font-size:21px;font-weight:800;white-space:nowrap;}
+.spg-resumo-chips{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:200px;}
+.spg-chip{font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid var(--border);}
+.spg-chip.ok{border-color:var(--ok);background:var(--ok-bg);}
+.spg-chip.warn{border-color:var(--warn);background:var(--warn-bg);}
+.spg-chip.danger{border-color:var(--danger);background:var(--danger-bg);}
+.spg-resumo-botoes{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto;}
+.spg-resumo-botoes .btn{width:auto !important;flex:0 0 auto;}
+.spg-resumo-det{max-height:35vh;overflow:auto;padding:4px 14px 8px;border-bottom:1px solid var(--border);}
+.spg-resumo-forn,.spg-resumo-item{display:flex;justify-content:space-between;gap:10px;}
+.spg-resumo-forn{font-size:13px;font-weight:700;padding:8px 0 3px;border-bottom:1px solid var(--border);}
+.spg-resumo-forn small{font-weight:400;color:var(--text-muted);margin-left:4px;}
+.spg-resumo-item{font-size:12px;color:var(--text-muted);padding:4px 0 4px 10px;}
+.spg-resumo-item span:last-child{white-space:nowrap;color:var(--text);}
+.spg-resumo-item button{border:0;background:transparent;color:var(--danger);cursor:pointer;margin-left:6px;}
+@media (max-width:700px){.spg-resumo-chips{flex-basis:100%;max-height:72px;overflow:auto;}.spg-resumo-total b{font-size:17px;}}
+
 /* ══ Painel do Frete (indicadores) ══ */
 .frtp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;}
 .frtp-seg{display:inline-flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface);}
