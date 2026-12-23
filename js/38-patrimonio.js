@@ -1,0 +1,362 @@
+// ─────────────────────────────────────────────────────────────────────────
+// 38-patrimonio.js — Módulo Patrimônio e Doações (fase 1: controle das doações recebidas).
+// Telas: Painel, Inventário (registrar doação, destinar, devolver, estado, baixa, histórico)
+// e Tipos de item. Tabelas: patrimonio_tipos / patrimonio_itens / patrimonio_movimentos (migration 063).
+// Acesso: admin, direção, gerência e coordenação (também garantido por RLS no banco).
+// ─────────────────────────────────────────────────────────────────────────
+const _PAT_PAGINAS = ['pat-painel', 'pat-inventario', 'pat-tipos'];
+const _PAT_ESTOQUE = 'Estoque de doações';
+const _PAT_ESTADO = { bom: ['Bom estado', 'var(--ok)'], reparo: ['Precisa de reparo', 'var(--warn)'], sem_conserto: ['Sem conserto', 'var(--danger)'] };
+const _PAT_SIT = { estoque: 'Em estoque', destinado: 'Destinado', baixado: 'Baixado' };
+const _pat = { itens: [], tipos: [], sel: new Set(), f: { tipo: '', sit: '', estado: '', local: '', busca: '' } };
+
+const _patEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const _patHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const _patData = v => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'; };
+const _patNome = () => (typeof currentUserData !== 'undefined' && currentUserData?.name) || null;
+const _patOnde = i => i.situacao === 'destinado' ? (i.local || '—') : i.situacao === 'baixado' ? 'Baixado' : _PAT_ESTOQUE;
+const _patEstadoHtml = e => { const [t, c] = _PAT_ESTADO[e] || [e || '—', 'var(--text-muted)']; return `<span style="font-weight:700;color:${c};">${t}</span>`; };
+const _patCasas = () => (typeof CASAS !== 'undefined' ? [...CASAS].sort((a, b) => a.localeCompare(b, 'pt-BR')) : []);
+const _patOpts = (lista, atual, vazio) => (vazio != null ? `<option value="">${vazio}</option>` : '') + lista.map(([v, t]) => `<option value="${_patEsc(v)}"${v === atual ? ' selected' : ''}>${_patEsc(t)}</option>`).join('');
+
+function _patMontarPaginas() {
+  const ancora = document.getElementById('page-frt-pagamento') || document.querySelector('.main-content > .page');
+  if (!ancora || document.getElementById('page-pat-painel')) return;
+  const pag = (id, titulo, sub) => `<div class="page" id="page-${id}"><div class="page-header"><h1 class="page-title">${titulo}</h1></div>
+    <div class="page-sub" style="margin-bottom:16px;margin-top:-14px;">${sub}</div><div id="${id}-conteudo"></div></div>`;
+  ancora.insertAdjacentHTML('afterend',
+    pag('pat-painel', '📦 Painel de Patrimônio', 'O que recebemos, onde está e o que precisa de manutenção')
+    + pag('pat-inventario', '🗂️ Inventário de Doações', 'Cada equipamento tem um código. Registre a entrada, destine para uma casa e acompanhe o histórico')
+    + pag('pat-tipos', '🏷️ Tipos de Item', 'Cadastre os tipos de equipamento, móvel e outros itens que vocês recebem'));
+}
+
+async function _patCarregar() {
+  const [ti, it] = await Promise.all([db.collection('patrimonio_tipos').get(), db.collection('patrimonio_itens').get()]);
+  _pat.tipos = ti.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  _pat.itens = it.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true }));
+  const ids = new Set(_pat.itens.map(i => i.id));
+  [..._pat.sel].forEach(id => { if (!ids.has(id)) _pat.sel.delete(id); });
+}
+
+async function patCarregarPagina(page) {
+  const cont = document.getElementById(page + '-conteudo');
+  if (!cont) return;
+  cont.innerHTML = '<div class="loading-state"><div class="spinner spinner-dark"></div>Carregando...</div>';
+  try {
+    await _patCarregar();
+    if (page === 'pat-painel') _patPainel();
+    else if (page === 'pat-inventario') _patInventario();
+    else _patTipos();
+  } catch (e) {
+    console.error('patrimonio', e);
+    cont.innerHTML = `<div class="card"><div class="card-body" style="color:var(--danger);">Não foi possível carregar: ${_patEsc(e.message)}<br><small>Confira se a migration 063 foi rodada no Supabase.</small></div></div>`;
+  }
+}
+const _patRecarregar = () => patCarregarPagina(window._currentActivePage);
+
+// ── Painel ─────────────────────────────────────────────────────────────
+function _patPainel() {
+  const it = _pat.itens, ativos = it.filter(i => i.situacao !== 'baixado');
+  const n = fn => it.filter(fn).length;
+  const kpi = (l, v, s) => `<div class="frtp-kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s || '&nbsp;'}</div></div>`;
+  const porTipo = {};
+  it.forEach(i => { const o = porTipo[i.tipoNome] || (porTipo[i.tipoNome] = { total: 0, estoque: 0, destinado: 0, reparo: 0, baixado: 0 }); o.total++; o[i.situacao]++; if (i.estado === 'reparo' && i.situacao !== 'baixado') o.reparo++; });
+  const linhas = Object.entries(porTipo).sort((a, b) => b[1].total - a[1].total)
+    .map(([t, o]) => `<tr><td>${_patEsc(t)}</td><td class="n"><b>${o.total}</b></td><td class="n">${o.estoque}</td><td class="n">${o.destinado}</td><td class="n" style="${o.reparo ? 'color:var(--warn);font-weight:700;' : ''}">${o.reparo}</td><td class="n">${o.baixado}</td></tr>`).join('');
+  const porCasa = {};
+  ativos.filter(i => i.situacao === 'destinado').forEach(i => { const c = porCasa[i.local || '—'] || (porCasa[i.local || '—'] = {}); c[i.tipoNome] = (c[i.tipoNome] || 0) + 1; });
+  const casas = Object.entries(porCasa).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+    .map(([casa, t]) => `<tr><td>${_patEsc(casa)}</td><td>${Object.entries(t).sort((a, b) => b[1] - a[1]).map(([k, q]) => `${q}× ${_patEsc(k)}`).join(' · ')}</td><td class="n"><b>${Object.values(t).reduce((s, q) => s + q, 0)}</b></td></tr>`).join('');
+  const reparo = ativos.filter(i => i.estado === 'reparo');
+  document.getElementById('pat-painel-conteudo').innerHTML = `
+    <div class="frtp-kpis">
+      ${kpi('📥 Itens registrados', it.length)}
+      ${kpi('📦 Em estoque', n(i => i.situacao === 'estoque'), `${n(i => i.situacao === 'estoque' && i.estado === 'bom')} em bom estado`)}
+      ${kpi('🏠 Destinados', n(i => i.situacao === 'destinado'), `${Object.keys(porCasa).length} ${Object.keys(porCasa).length === 1 ? 'local' : 'locais'}`)}
+      ${kpi('🔧 Precisam de reparo', `<span style="color:var(--warn);">${reparo.length}</span>`)}
+      ${kpi('🗑️ Baixados', n(i => i.situacao === 'baixado'))}
+    </div>
+    <div class="frtp-card"><div class="frtp-title">Por tipo de item</div>${linhas ? `<div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">Estoque</th><th class="n">Destinados</th><th class="n">Reparo</th><th class="n">Baixados</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<div class="frtp-vazio">Nenhum item registrado. Comece em Inventário → Registrar doação.</div>'}</div>
+    <div class="frtp-card"><div class="frtp-title">O que está em cada local</div>${casas ? `<div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Local</th><th>Itens</th><th class="n">Total</th></tr></thead><tbody>${casas}</tbody></table></div>` : '<div class="frtp-vazio">Nenhum item destinado ainda.</div>'}</div>
+    <div class="frtp-card"><div class="frtp-title">🔧 Precisam de manutenção</div>${reparo.length ? `<div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Código</th><th>Item</th><th>Onde está</th><th></th></tr></thead><tbody>${reparo.map(i => `<tr><td><b>${_patEsc(i.codigo)}</b></td><td>${_patEsc(i.tipoNome)}${i.descricao ? ' — ' + _patEsc(i.descricao) : ''}</td><td>${_patEsc(_patOnde(i))}</td><td class="n"><button class="btn btn-outline btn-sm" onclick="patFicha('${i.id}')">👁 Ver</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="frtp-vazio">Nenhum item precisando de reparo.</div>'}</div>`;
+}
+
+// ── Inventário ─────────────────────────────────────────────────────────
+function _patFiltrados() {
+  const f = _pat.f, q = f.busca.trim().toLowerCase();
+  return _pat.itens.filter(i => (!f.tipo || i.tipoNome === f.tipo)
+    && (f.sit ? i.situacao === f.sit : i.situacao !== 'baixado')
+    && (!f.estado || i.estado === f.estado)
+    && (!f.local || _patOnde(i) === f.local)
+    && (!q || `${i.codigo} ${i.tipoNome} ${i.descricao || ''} ${i.doador || ''} ${i.obs || ''}`.toLowerCase().includes(q)));
+}
+function _patInventario() {
+  const f = _pat.f;
+  const locais = [...new Set(_pat.itens.map(_patOnde))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const sel = (k, opts, vazio) => `<select class="form-select" style="width:auto;min-width:150px;font-size:12px;padding:5px 10px;" onchange="patFiltro('${k}',this.value)">${_patOpts(opts, f[k], vazio)}</select>`;
+  document.getElementById('pat-inventario-conteudo').innerHTML = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <button class="btn btn-primary btn-sm" onclick="patNovaDoacao()">➕ Registrar doação</button>
+      <button class="btn btn-outline btn-sm" id="pat-destinar-sel" onclick="patDestinarSelecionados()" disabled>🚚 Destinar selecionados (0)</button>
+      <button class="btn btn-outline btn-sm" onclick="patExportar()">📊 Exportar planilha</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      ${sel('tipo', _pat.tipos.map(t => [t.nome, t.nome]), 'Todos os tipos')}
+      ${sel('sit', Object.entries(_PAT_SIT), 'Em estoque e destinados')}
+      ${sel('estado', Object.entries(_PAT_ESTADO).map(([k, v]) => [k, v[0]]), 'Qualquer estado')}
+      ${sel('local', locais.map(l => [l, l]), 'Todos os locais')}
+      <input class="form-input" placeholder="🔍 Código, marca, doador…" value="${_patEsc(f.busca)}" oninput="patFiltro('busca',this.value)" style="width:auto;min-width:200px;font-size:12px;padding:5px 10px;">
+    </div>
+    <div class="card"><div class="card-body"><div class="table-wrap"><table class="fin-table tbl-cards">
+      <thead><tr><th style="width:30px;"></th><th>Código</th><th>Item</th><th>Estado</th><th>Onde está</th><th>Doador</th><th>Entrada</th><th>Ações</th></tr></thead>
+      <tbody id="pat-inv-tbody"></tbody></table></div><div id="pat-inv-total" style="font-size:12px;color:var(--text-muted);margin-top:8px;"></div></div></div>`;
+  _patLinhas();
+}
+function _patLinhas() {
+  const tb = document.getElementById('pat-inv-tbody'); if (!tb) return;
+  const lista = _patFiltrados();
+  tb.innerHTML = lista.length ? lista.map(i => `<tr>
+    <td class="tc-check">${i.situacao === 'baixado' ? '' : `<input type="checkbox" ${_pat.sel.has(i.id) ? 'checked' : ''} onchange="patSelecionar('${i.id}',this.checked)">`}</td>
+    <td data-label="Código"><b>${_patEsc(i.codigo)}</b></td>
+    <td data-label="Item">${_patEsc(i.tipoNome)}${i.descricao ? `<div style="font-size:11.5px;color:var(--text-muted);">${_patEsc(i.descricao)}</div>` : ''}</td>
+    <td data-label="Estado">${_patEstadoHtml(i.estado)}</td>
+    <td data-label="Onde está">${_patEsc(_patOnde(i))}</td>
+    <td data-label="Doador">${_patEsc(i.doador || '—')}</td>
+    <td data-label="Entrada">${_patData(i.dataEntrada)}</td>
+    <td data-label="Ações"><div style="display:flex;gap:4px;flex-wrap:wrap;">
+      <button class="btn btn-outline btn-sm" onclick="patFicha('${i.id}')">👁 Ver</button>
+      ${i.situacao === 'estoque' ? `<button class="btn btn-primary btn-sm" onclick="patDestinar(['${i.id}'])">🚚 Destinar</button>` : ''}
+      ${i.situacao === 'destinado' ? `<button class="btn btn-outline btn-sm" onclick="patDevolver('${i.id}')">↩ Voltou ao estoque</button>` : ''}
+    </div></td></tr>`).join('') : '<tr class="no-hover"><td colspan="8" style="text-align:center;padding:28px;color:var(--text-muted);">Nenhum item encontrado.</td></tr>';
+  const t = document.getElementById('pat-inv-total'); if (t) t.textContent = `${lista.length} ${lista.length === 1 ? 'item' : 'itens'} na lista`;
+  _patBotaoSel();
+}
+function _patBotaoSel() {
+  const b = document.getElementById('pat-destinar-sel'); if (!b) return;
+  b.disabled = !_pat.sel.size; b.textContent = `🚚 Destinar selecionados (${_pat.sel.size})`;
+}
+function patFiltro(k, v) { _pat.f[k] = v; _pat.sel.clear(); _patLinhas(); }
+function patSelecionar(id, on) { on ? _pat.sel.add(id) : _pat.sel.delete(id); _patBotaoSel(); }
+
+// ── Modal genérico ─────────────────────────────────────────────────────
+function _patModal(titulo, corpo, rodape, largura) {
+  let m = document.getElementById('modal-pat');
+  if (!m) { m = document.createElement('div'); m.className = 'modal-overlay hidden'; m.id = 'modal-pat'; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal modal-wide" style="max-width:${largura || 620}px;width:96vw;">
+    <div class="modal-header"><div class="modal-title">${titulo}</div><button class="modal-close" onclick="closeModal('modal-pat')">×</button></div>
+    <div class="modal-body">${corpo}</div>
+    <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;"><button class="btn btn-outline" onclick="closeModal('modal-pat')">Fechar</button>${rodape || ''}</div></div>`;
+  openModal('modal-pat');
+}
+const _patCampo = (rotulo, html) => `<div class="form-group"><label class="form-label">${rotulo}</label>${html}</div>`;
+const _patVal = id => (document.getElementById(id)?.value || '').trim();
+function _patOcupado(on, texto) { const b = document.getElementById('pat-ok'); if (b) { b.disabled = on; if (texto) b.textContent = texto; } }
+
+// ── Entrada de doação ──────────────────────────────────────────────────
+function patNovaDoacao() {
+  if (!_pat.tipos.length) { showToast('⚠️ Cadastre um tipo de item primeiro.'); return; }
+  _patModal('➕ Registrar doação', `
+    ${_patCampo('Tipo de item *', `<select class="form-select" id="pat-n-tipo">${_patOpts(_pat.tipos.map(t => [t.id, t.nome]), '', 'Escolha…')}</select>`)}
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:110px;">${_patCampo('Quantidade *', '<input type="number" min="1" max="200" value="1" class="form-input" id="pat-n-qtd">')}</div>
+      <div style="flex:2;min-width:180px;">${_patCampo('Estado *', `<select class="form-select" id="pat-n-estado">${_patOpts(Object.entries(_PAT_ESTADO).map(([k, v]) => [k, v[0]]), 'bom')}</select>`)}</div>
+    </div>
+    ${_patCampo('Marca / modelo / detalhes', '<input class="form-input" id="pat-n-desc" placeholder="Ex.: Consul 340 L, branca">')}
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <div style="flex:2;min-width:200px;">${_patCampo('Doador', '<input class="form-input" id="pat-n-doador" placeholder="Quem doou">')}</div>
+      <div style="flex:1;min-width:150px;">${_patCampo('Data da entrada *', `<input type="date" class="form-input" id="pat-n-data" value="${_patHoje()}">`)}</div>
+    </div>
+    ${_patCampo('Observação', '<textarea class="form-input" id="pat-n-obs" rows="2"></textarea>')}
+    ${_patCampo('Foto (opcional)', '<input type="file" accept="image/*,.pdf" class="form-input" id="pat-n-foto">')}
+    <div style="font-size:12px;color:var(--text-muted);">Com quantidade maior que 1, cada unidade ganha um código próprio.</div>`,
+    '<button class="btn btn-primary" id="pat-ok" onclick="patSalvarDoacao()">Salvar</button>');
+}
+async function _patProximoNumero(prefixo) {
+  const snap = await db.collection('patrimonio_itens').get();
+  const re = new RegExp('^' + prefixo + '-(\\d+)$');
+  return snap.docs.reduce((max, d) => { const m = String(d.data().codigo || '').match(re); return m ? Math.max(max, Number(m[1])) : max; }, 0) + 1;
+}
+async function patSalvarDoacao() {
+  const tipo = _pat.tipos.find(t => t.id === _patVal('pat-n-tipo'));
+  const qtd = Number(_patVal('pat-n-qtd')), data = _patVal('pat-n-data');
+  if (!tipo) return showToast('⚠️ Escolha o tipo de item.');
+  if (!Number.isInteger(qtd) || qtd < 1 || qtd > 200) return showToast('⚠️ Quantidade de 1 a 200.');
+  if (!data) return showToast('⚠️ Informe a data da entrada.');
+  const base = { tipoId: tipo.id, tipoNome: tipo.nome, descricao: _patVal('pat-n-desc'), estado: _patVal('pat-n-estado') || 'bom', situacao: 'estoque', origem: 'doacao', doador: _patVal('pat-n-doador'), dataEntrada: data, obs: _patVal('pat-n-obs'), criadoPor: _patNome() };
+  const arquivo = document.getElementById('pat-n-foto')?.files?.[0];
+  _patOcupado(true, 'Salvando…');
+  const criados = [];
+  try {
+    if (arquivo) {
+      try {
+        const nome = arquivo.name.normalize('NFD').replace(/[^\w.\-]+/g, '_');
+        const up = await storage.ref(`pedidos/patrimonio/${Date.now()}_${nome}`).put(arquivo);
+        base.fotoPath = await up.ref.getDownloadURL();
+      } catch (e) { console.warn('patrimonio foto', e); showToast('⚠️ A foto não subiu; o item será salvo sem ela.'); }
+    }
+    let num = await _patProximoNumero(tipo.prefixo);
+    for (let k = 0; k < qtd; k++) {
+      let ref = null;
+      for (let tentativa = 0; !ref; tentativa++) {
+        const codigo = `${tipo.prefixo}-${String(num).padStart(4, '0')}`;
+        try { ref = await db.collection('patrimonio_itens').add({ ...base, codigo }); criados.push(codigo); }
+        catch (e) { if (tentativa >= 3 || !/duplic|unique/i.test(e.message || '')) throw e; }
+        num++;
+      }
+      await _patMovimento(ref.id, { tipo: 'entrada', paraLocal: _PAT_ESTOQUE, data, obs: base.doador ? 'Doado por ' + base.doador : '' });
+    }
+    closeModal('modal-pat');
+    showToast(`✅ ${criados.length} ${criados.length === 1 ? 'item registrado' : 'itens registrados'}: ${criados[0]}${criados.length > 1 ? ' a ' + criados[criados.length - 1] : ''}`);
+  } catch (e) {
+    console.error('patSalvarDoacao', e);
+    showToast(`❌ Erro ao salvar${criados.length ? ` (já registrados: ${criados.join(', ')})` : ''}: ${e.message}`);
+    _patOcupado(false, 'Salvar');
+  }
+  await _patRecarregar();
+}
+async function _patMovimento(itemId, dados) {
+  try { await db.collection('patrimonio_movimentos').add({ itemId, data: _patHoje(), criadoPor: _patNome(), ...dados }); }
+  catch (e) { console.error('patrimonio movimento', e); showToast('⚠️ Salvo, mas o histórico não foi registrado: ' + e.message); }
+}
+const _patAtualizar = (id, dados) => db.collection('patrimonio_itens').doc(id).update({ ...dados, atualizadoEm: new Date().toISOString() });
+
+// ── Destinação / retorno / estado / baixa ──────────────────────────────
+function patDestinar(ids) {
+  const itens = ids.map(id => _pat.itens.find(i => i.id === id)).filter(i => i && i.situacao !== 'baixado');
+  if (!itens.length) return;
+  const ruins = itens.filter(i => i.estado !== 'bom');
+  _pat.destino = itens.map(i => i.id);
+  _patModal(`🚚 Destinar ${itens.length} ${itens.length === 1 ? 'item' : 'itens'}`, `
+    <div style="font-size:13px;margin-bottom:10px;">${itens.map(i => `<b>${_patEsc(i.codigo)}</b> ${_patEsc(i.tipoNome)}`).join(' · ')}</div>
+    ${ruins.length ? `<div style="font-size:12.5px;padding:8px 12px;border-radius:8px;background:var(--warn-bg);margin-bottom:10px;">⚠️ ${ruins.map(i => `${_patEsc(i.codigo)}: ${_PAT_ESTADO[i.estado][0].toLowerCase()}`).join(', ')}</div>` : ''}
+    ${_patCampo('Para onde vai *', `<select class="form-select" id="pat-d-local">${_patOpts(_patCasas().map(c => [c, c]), '', 'Escolha a casa / local…')}</select>`)}
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:180px;">${_patCampo('Setor (opcional)', '<input class="form-input" id="pat-d-setor" placeholder="Ex.: Cozinha">')}</div>
+      <div style="flex:1;min-width:150px;">${_patCampo('Data *', `<input type="date" class="form-input" id="pat-d-data" value="${_patHoje()}">`)}</div>
+    </div>
+    ${_patCampo('Quem recebeu', '<input class="form-input" id="pat-d-resp">')}
+    ${_patCampo('Observação', '<input class="form-input" id="pat-d-obs">')}`,
+    '<button class="btn btn-primary" id="pat-ok" onclick="patConfirmarDestino()">Confirmar destinação</button>');
+}
+const patDestinarSelecionados = () => patDestinar([..._pat.sel]);
+async function patConfirmarDestino() {
+  const local = _patVal('pat-d-local'), data = _patVal('pat-d-data');
+  if (!local) return showToast('⚠️ Escolha para onde vai.');
+  if (!data) return showToast('⚠️ Informe a data.');
+  const setor = _patVal('pat-d-setor'), responsavel = _patVal('pat-d-resp'), obs = _patVal('pat-d-obs');
+  _patOcupado(true, 'Salvando…');
+  let ok = 0;
+  try {
+    for (const id of _pat.destino || []) {
+      const i = _pat.itens.find(x => x.id === id); if (!i) continue;
+      await _patAtualizar(id, { situacao: 'destinado', local, setor });
+      await _patMovimento(id, { tipo: 'destinacao', deLocal: _patOnde(i), paraLocal: setor ? `${local} (${setor})` : local, data, responsavel, obs });
+      ok++;
+    }
+    _pat.sel.clear(); closeModal('modal-pat'); showToast(`✅ ${ok} ${ok === 1 ? 'item destinado' : 'itens destinados'} para ${local}.`);
+  } catch (e) { console.error('patConfirmarDestino', e); showToast(`❌ Erro (${ok} destinados): ${e.message}`); _patOcupado(false, 'Confirmar destinação'); }
+  await _patRecarregar();
+}
+async function patDevolver(id) {
+  const i = _pat.itens.find(x => x.id === id); if (!i) return;
+  if (!confirm(`${i.codigo} (${i.tipoNome}) voltou de "${i.local || '—'}" para o estoque?`)) return;
+  try {
+    await _patAtualizar(id, { situacao: 'estoque', local: null, setor: null });
+    await _patMovimento(id, { tipo: 'retorno', deLocal: i.local || '', paraLocal: _PAT_ESTOQUE });
+    showToast('↩ Item de volta ao estoque.');
+  } catch (e) { showToast('❌ Erro: ' + e.message); }
+  await _patRecarregar();
+}
+
+// ── Ficha do item ──────────────────────────────────────────────────────
+async function patFicha(id) {
+  const i = _pat.itens.find(x => x.id === id); if (!i) return;
+  let movs = [];
+  try { const s = await db.collection('patrimonio_movimentos').where('itemId', '==', id).get(); movs = s.docs.map(d => d.data()); } catch (e) { console.warn('histórico', e); }
+  const quando = m => String(m.criadoEm?.toDate ? m.criadoEm.toDate().toISOString() : m.criadoEm || '');
+  movs.sort((a, b) => quando(b).localeCompare(quando(a)));
+  const rot = { entrada: '📥 Entrada', destinacao: '🚚 Destinado', retorno: '↩ Voltou ao estoque', estado: '🔧 Estado alterado', baixa: '🗑️ Baixa' };
+  const linha = (r, v) => `<div style="display:flex;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--border);"><span style="min-width:110px;color:var(--text-muted);">${r}</span><span>${v}</span></div>`;
+  const baixado = i.situacao === 'baixado';
+  _patModal(`${_patEsc(i.codigo)} — ${_patEsc(i.tipoNome)}`, `
+    ${linha('Detalhes', _patEsc(i.descricao || '—'))}
+    ${linha('Onde está', _patEsc(_patOnde(i)) + (i.setor && i.situacao === 'destinado' ? ` · ${_patEsc(i.setor)}` : ''))}
+    ${linha('Doador', _patEsc(i.doador || '—'))}
+    ${linha('Entrada', _patData(i.dataEntrada))}
+    ${linha('Observação', _patEsc(i.obs || '—'))}
+    ${i.fotoPath ? `<button class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="verArquivoPedido('${_patEsc(i.fotoPath)}')">📷 Ver foto</button>` : ''}
+    ${baixado ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:14px;">
+      <div style="min-width:180px;">${_patCampo('Estado', `<select class="form-select" id="pat-f-estado">${_patOpts(Object.entries(_PAT_ESTADO).map(([k, v]) => [k, v[0]]), i.estado)}</select>`)}</div>
+      <div style="flex:1;min-width:180px;">${_patCampo('O que aconteceu', '<input class="form-input" id="pat-f-obs" placeholder="Ex.: não está gelando">')}</div>
+      <button class="btn btn-primary btn-sm" style="margin-bottom:14px;" onclick="patSalvarEstado('${i.id}')">Salvar estado</button></div>`}
+    <div style="font-weight:700;margin:12px 0 4px;">Histórico</div>
+    ${movs.length ? movs.map(m => `<div style="font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--border);"><b>${rot[m.tipo] || _patEsc(m.tipo)}</b> · ${_patData(m.data)}${m.paraLocal && m.tipo !== 'estado' ? ` → ${_patEsc(m.paraLocal)}` : ''}${m.responsavel ? ` · recebeu: ${_patEsc(m.responsavel)}` : ''}${m.obs ? ` · ${_patEsc(m.obs)}` : ''}<span style="color:var(--text-muted);">${m.criadoPor ? ' — ' + _patEsc(m.criadoPor) : ''}</span></div>`).join('') : '<div class="frtp-vazio">Sem histórico.</div>'}`,
+    baixado ? '' : `<button class="btn btn-outline" style="color:var(--danger);" onclick="patBaixar('${i.id}')">🗑️ Dar baixa</button>`, 660);
+}
+async function patSalvarEstado(id) {
+  const i = _pat.itens.find(x => x.id === id); if (!i) return;
+  const estado = _patVal('pat-f-estado'), obs = _patVal('pat-f-obs');
+  if (estado === i.estado && !obs) return showToast('Nada mudou.');
+  try {
+    await _patAtualizar(id, { estado });
+    await _patMovimento(id, { tipo: 'estado', obs: `${_PAT_ESTADO[i.estado][0]} → ${_PAT_ESTADO[estado][0]}${obs ? ': ' + obs : ''}` });
+    closeModal('modal-pat'); showToast('✅ Estado atualizado.');
+  } catch (e) { showToast('❌ Erro: ' + e.message); }
+  await _patRecarregar();
+}
+async function patBaixar(id) {
+  const i = _pat.itens.find(x => x.id === id); if (!i) return;
+  const motivo = prompt(`Dar baixa em ${i.codigo} (${i.tipoNome}). O item sai do estoque, mas o histórico fica guardado.\n\nMotivo:`);
+  if (motivo == null) return;
+  if (!motivo.trim()) return showToast('⚠️ Informe o motivo da baixa.');
+  try {
+    await _patAtualizar(id, { situacao: 'baixado', local: null });
+    await _patMovimento(id, { tipo: 'baixa', deLocal: _patOnde(i), obs: motivo.trim() });
+    _pat.sel.delete(id); closeModal('modal-pat'); showToast('Baixa registrada.');
+  } catch (e) { showToast('❌ Erro: ' + e.message); }
+  await _patRecarregar();
+}
+
+function patExportar() {
+  const cel = v => { let t = String(v == null ? '' : v); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const linhas = [['Código', 'Tipo', 'Detalhes', 'Estado', 'Situação', 'Onde está', 'Setor', 'Doador', 'Entrada', 'Observação'],
+    ..._patFiltrados().map(i => [i.codigo, i.tipoNome, i.descricao, _PAT_ESTADO[i.estado]?.[0], _PAT_SIT[i.situacao], _patOnde(i), i.setor, i.doador, _patData(i.dataEntrada), i.obs])];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + linhas.map(l => l.map(cel).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8;' }));
+  a.download = `patrimonio_${_patHoje()}.csv`; a.click();
+}
+
+// ── Tipos de item ──────────────────────────────────────────────────────
+function _patTipos() {
+  const qtd = {}; _pat.itens.forEach(i => { qtd[i.tipoId] = (qtd[i.tipoId] || 0) + 1; });
+  const cats = [...new Set(_pat.tipos.map(t => t.categoria).filter(Boolean))].sort();
+  document.getElementById('pat-tipos-conteudo').innerHTML = `
+    <div class="frtp-card"><div class="frtp-title">Cadastrar novo tipo</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+        <div style="flex:2;min-width:180px;">${_patCampo('Nome *', '<input class="form-input" id="pat-t-nome" placeholder="Ex.: Máquina de costura">')}</div>
+        <div style="flex:1;min-width:120px;">${_patCampo('Sigla do código', '<input class="form-input" id="pat-t-pref" maxlength="4" placeholder="automática">')}</div>
+        <div style="flex:2;min-width:180px;">${_patCampo('Categoria', `<input class="form-input" id="pat-t-cat" list="pat-t-cats" placeholder="Ex.: Eletrodomésticos"><datalist id="pat-t-cats">${cats.map(c => `<option value="${_patEsc(c)}">`).join('')}</datalist>`)}</div>
+        <button class="btn btn-primary btn-sm" id="pat-ok" style="margin-bottom:14px;" onclick="patSalvarTipo()">Cadastrar</button>
+      </div></div>
+    <div class="frtp-card"><div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Tipo</th><th>Sigla</th><th>Categoria</th><th class="n">Itens</th></tr></thead>
+      <tbody>${_pat.tipos.map(t => `<tr><td>${_patEsc(t.nome)}</td><td>${_patEsc(t.prefixo)}</td><td>${_patEsc(t.categoria || '—')}</td><td class="n">${qtd[t.id] || 0}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+async function patSalvarTipo() {
+  const nome = _patVal('pat-t-nome');
+  if (!nome) return showToast('⚠️ Informe o nome do tipo.');
+  if (_pat.tipos.some(t => t.nome.toLowerCase() === nome.toLowerCase())) return showToast('⚠️ Esse tipo já existe.');
+  const limpa = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z]/g, '').toUpperCase();
+  const digitada = limpa(_patVal('pat-t-pref')).slice(0, 4);
+  const usados = new Set(_pat.tipos.map(t => t.prefixo));
+  if (digitada && usados.has(digitada)) return showToast('⚠️ Essa sigla já é usada por outro tipo.');
+  let prefixo = digitada || (limpa(nome).slice(0, 3) || 'ITM');
+  for (let n = 0; !digitada && usados.has(prefixo); n++) prefixo = (limpa(nome).slice(0, 3) || 'ITM') + String.fromCharCode(65 + (n % 26)).repeat(1 + Math.floor(n / 26));
+  try {
+    await db.collection('patrimonio_tipos').add({ nome, prefixo, categoria: _patVal('pat-t-cat') });
+    showToast(`✅ Tipo cadastrado (códigos ${prefixo}-0001…).`);
+  } catch (e) { showToast('❌ Erro: ' + e.message); }
+  await _patRecarregar();
+}
+
+Object.assign(window, { patCarregarPagina, patFiltro, patSelecionar, patNovaDoacao, patSalvarDoacao, patDestinar, patDestinarSelecionados, patConfirmarDestino, patDevolver, patFicha, patSalvarEstado, patBaixar, patExportar, patSalvarTipo });
+_patMontarPaginas();

@@ -29,7 +29,7 @@
   <!-- SheetJS para leitura e exportação de Excel -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/estilos.css?v=25">
+  <link rel="stylesheet" href="css/estilos.css?v=26">
 </head>
 <body>
 
@@ -333,6 +333,7 @@
       <button class="modulo-btn" data-mod="passagens" onclick="selecionarModulo('passagens')" title="Passagens">✈️ Passagens</button>
       <button class="modulo-btn" data-mod="frete" onclick="selecionarModulo('frete')" title="Fretes">🚚 Fretes</button>
       <button class="modulo-btn" data-mod="seguranca" onclick="selecionarModulo('seguranca')" title="Segurança">🛡️ Segurança</button>
+      <button class="modulo-btn" id="btn-mod-patrimonio" data-mod="patrimonio" onclick="selecionarModulo('patrimonio')" title="Patrimônio e Doações" style="display:none;">📦 Patrimônio</button>
       <button class="modulo-btn" data-mod="financeiro" onclick="selecionarModulo('financeiro')" title="Financeiro">💰 Financeiro</button>
       <button class="modulo-btn" data-mod="diretoria" onclick="selecionarModulo('diretoria')" title="Diretoria">🏛️ Diretoria</button>
       <button class="modulo-btn" data-mod="fornecedores" onclick="selecionarModulo('fornecedores')" title="Fornecedores">🏢 Fornecedores</button>
@@ -766,6 +767,21 @@
       <button class="sidebar-item" data-page="seg-sol-pagamento" onclick="goPageMobile('seg-sol-pagamento')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
         Solicitar Pagamento
+      </button>
+    </div>
+    <div class="sidebar-section" data-modulo="patrimonio" id="sidebar-patrimonio" style="display:none;">
+      <div class="sidebar-section-title">Patrimônio e Doações</div>
+      <button class="sidebar-item" data-page="pat-painel" onclick="goPageMobile('pat-painel')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="8" width="5" height="13" rx="1"/><rect x="17" y="5" width="5" height="16" rx="1"/></svg>
+        Painel
+      </button>
+      <button class="sidebar-item" data-page="pat-inventario" onclick="goPageMobile('pat-inventario')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
+        Inventário
+      </button>
+      <button class="sidebar-item" data-page="pat-tipos" onclick="goPageMobile('pat-tipos')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        Tipos de Item
       </button>
     </div>
   </nav>
@@ -3902,7 +3918,7 @@
 <script src="js/01-core.js?v=10"></script>
 <script src="js/02-auth.js?v=13"></script>
 <script src="js/03-navegacao.js?v=2"></script>
-<script src="js/04-percapita.js?v=29"></script>
+<script src="js/04-percapita.js?v=30"></script>
 <script src="js/05-cadastros.js?v=3"></script>
 <script src="js/06-pedidos.js?v=42"></script>
 <script src="js/07-estoque-ia-form.js?v=11"></script>
@@ -3917,7 +3933,7 @@
 <script src="js/16-chat-ia.js?v=2"></script>
 <script src="js/17-metas-wrappers.js?v=2"></script>
 <script src="js/cidades-brasil.js?v=1"></script>
-<script src="js/18-erp.js?v=74"></script>
+<script src="js/18-erp.js?v=75"></script>
 <script src="js/19-dashboard-diretoria.js?v=10"></script>
 <script src="js/20-percapita-diretoria.js?v=2"></script>
 <!-- CHAT IA FLUTUANTE -->
@@ -4020,6 +4036,7 @@
 <script src="js/35-conferencia-nf.js?v=6"></script>
 <script src="js/36-aprovados-fornecedor.js?v=2"></script>
 <script src="js/37-recalc-vencimentos.js?v=1"></script>
+<script src="js/38-patrimonio.js?v=1"></script>
 
 <!-- MODAL: NOVA SOLICITAÇÃO DE VARIEDADES -->
 <div class="modal-overlay hidden" id="modal-nova-var">

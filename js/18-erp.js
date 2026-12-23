@@ -44,7 +44,7 @@ function sincronizarModuloDaPagina(page) {
   const nav = document.getElementById('sidebar');
   if (!nav || !page) return;
   // Gerenciar Setores (var-setores) fica no módulo Coordenador; as demais telas var-* são do módulo Variedades
-  const alvo = page === 'var-setores' ? 'coord' : String(page).startsWith('var-') ? 'variedades' : (nav.dataset.mod === 'variedades' ? 'suprimentos' : null);
+  const alvo = page === 'var-setores' ? 'coord' : String(page).startsWith('var-') ? 'variedades' : String(page).startsWith('pat-') ? 'patrimonio' : (nav.dataset.mod === 'variedades' ? 'suprimentos' : null);
   if (!alvo || nav.dataset.mod === alvo) return;
   nav.dataset.mod = alvo;
   document.querySelectorAll('.modulo-btn').forEach(b => b.classList.toggle('ativo', b.dataset.mod === alvo));
@@ -2564,10 +2564,14 @@ const _ROLES_ROTULO = { diretor: 'Diretor', gerente: 'Gerente', coordenador: 'Co
 function permSetDe(role) {
   if (role === 'admin') return 'ALL';
   const m = window.PERMISSOES;
-  if (m && m[role]) return new Set(m[role]);        // Set vindo do banco, tal como salvo
   const fb = window.FALLBACK_PERMS && window.FALLBACK_PERMS[role];
-  if (fb) return new Set(fb);
-  return null;                                     // perfil desconhecido: não bloqueia
+  const base = m && m[role] ? m[role] : fb;         // Set vindo do banco, senão a matriz padrão
+  if (!base) return null;                           // perfil desconhecido: não bloqueia
+  const ps = new Set(base);
+  // Patrimônio: regra fixa (só direção, gerência e coordenação), igual à do banco.
+  const pat = ['diretor', 'gerente', 'coordenador'].includes(role);
+  ['pat-painel', 'pat-inventario', 'pat-tipos'].forEach(p => (pat ? ps.add(p) : ps.delete(p)));
+  return ps;
 }
 window.permSetDe = permSetDe;
 
@@ -2590,6 +2594,8 @@ window.carregarPermissoes = carregarPermissoes;
 // Aplica as permissões à barra lateral: esconde itens não permitidos, seções
 // vazias e botões de módulo sem nenhuma página liberada. Roda DEPOIS do showApp.
 function aplicarPermissoesSidebar(role) {
+  const vePat = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role);
+  ['btn-mod-patrimonio', 'sidebar-patrimonio'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = vePat ? '' : 'none'; });
   const ps = permSetDe(role);
   if (ps === 'ALL' || ps == null) return;           // admin/desconhecido: showApp decide
   document.querySelectorAll('#sidebar .sidebar-item[data-page]').forEach(it => {
