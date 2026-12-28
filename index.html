@@ -388,6 +388,10 @@
     <!-- Fornecedores — cadastro único, compartilhado por Suprimentos/Passagens/Fretes -->
     <div class="sidebar-section" data-modulo="fornecedores" id="sidebar-fornecedores">
       <div class="sidebar-section-title">Fornecedores</div>
+      <button class="sidebar-item" data-page="fornecedores-painel" onclick="goPageMobile('fornecedores-painel')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>
+        Painel
+      </button>
       <button class="sidebar-item" data-page="fornecedores-cadastro" onclick="goPageMobile('fornecedores-cadastro')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         Cadastro
@@ -3434,7 +3438,7 @@
 </div>
 
 <!-- FORNECEDORES / COMPARATIVO / pages are in the main content area -->
-<script src="js/paginas-html.js?v=32"></script>
+<script src="js/paginas-html.js?v=33"></script>
 
 <!-- ════════ MODAL: REGISTRAR TRANSFERÊNCIA FINANCEIRA ════════ -->
 <div class="modal-overlay hidden" id="modal-transf-financeira">
@@ -3952,13 +3956,13 @@
 <script src="js/01-core.js?v=10"></script>
 <script src="js/02-auth.js?v=17"></script>
 <script src="js/03-navegacao.js?v=2"></script>
-<script src="js/04-percapita.js?v=32"></script>
+<script src="js/04-percapita.js?v=33"></script>
 <script src="js/05-cadastros.js?v=7"></script>
 <script src="js/06-pedidos.js?v=42"></script>
 <script src="js/07-estoque-ia-form.js?v=11"></script>
 <script src="js/08-orcamento-casas.js?v=16"></script>
 <script src="js/09-indicadores-transf.js?v=8"></script>
-<script src="js/10-produtos-orcamento.js?v=19"></script>
+<script src="js/10-produtos-orcamento.js?v=20"></script>
 <script src="js/11-fornecedores-pendentes.js?v=20"></script>
 <script src="js/12-financeiro-compras.js?v=47"></script>
 <script src="js/13-ia-avancada.js?v=2"></script>
@@ -3967,7 +3971,7 @@
 <script src="js/16-chat-ia.js?v=2"></script>
 <script src="js/17-metas-wrappers.js?v=2"></script>
 <script src="js/cidades-brasil.js?v=1"></script>
-<script src="js/18-erp.js?v=82"></script>
+<script src="js/18-erp.js?v=83"></script>
 <script src="js/19-dashboard-diretoria.js?v=10"></script>
 <script src="js/20-percapita-diretoria.js?v=2"></script>
 <!-- CHAT IA FLUTUANTE -->
@@ -4072,6 +4076,7 @@
 <script src="js/37-recalc-vencimentos.js?v=1"></script>
 <script src="js/38-patrimonio.js?v=7"></script>
 <script src="js/39-usuarios.js?v=6"></script>
+<script src="js/40-fornecedores.js?v=1"></script>
 
 <!-- MODAL: NOVA SOLICITAÇÃO DE VARIEDADES -->
 <div class="modal-overlay hidden" id="modal-nova-var">

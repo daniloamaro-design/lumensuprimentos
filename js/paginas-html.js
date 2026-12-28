@@ -68,6 +68,38 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
   </div>
 </div>
 
+<!-- PAGE: FORNECEDORES — PAINEL -->
+<div class="page" id="page-fornecedores-painel">
+  <div class="page-header">
+    <div class="page-title">Painel de Fornecedores</div>
+    <div class="page-sub">Quem mais usamos, categorias atendidas e o que precisa de atenção</div>
+  </div>
+  <div id="forn-painel-conteudo"></div>
+  <!-- 🤖 Card IA Fornecedores -->
+  <div class="card" style="margin-bottom:16px;border-left:4px solid var(--lumen);" id="ai-fornecedor-card">
+    <div class="card-header" style="cursor:pointer;" onclick="toggleAIFornCard()">
+      <div class="card-header-title">🤖 Recomendação de Fornecedor por IA</div>
+      <div class="card-header-sub">Análise automática com base no histórico de compras — clique para expandir</div>
+      <div id="ai-forn-chevron" style="transition:transform 0.2s;font-size:18px;color:var(--text-muted);">▼</div>
+    </div>
+    <div id="ai-forn-body" style="display:none;">
+      <div class="card-body" style="padding:14px 20px;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
+          <div>
+            <label class="form-label">Categoria para analisar</label>
+            <select class="form-select" id="ai-forn-cat" style="width:200px;"></select>
+          </div>
+          <button class="btn btn-primary" onclick="runAIFornecedor()" id="btn-ai-forn">
+            🤖 Analisar Fornecedores
+          </button>
+        </div>
+        <div id="ai-forn-result" style="font-size:14px;line-height:1.7;color:var(--text);white-space:pre-wrap;min-height:40px;"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
 <!-- PAGE: FORNECEDORES -->
 <div class="page" id="page-fornecedores-cadastro">
   <div class="page-header">
@@ -231,43 +263,8 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
     </div>
   </div>
 
-  <!-- 🤖 Card IA Fornecedores -->
-  <div class="card" style="margin-bottom:16px;border-left:4px solid var(--lumen);" id="ai-fornecedor-card">
-    <div class="card-header" style="cursor:pointer;" onclick="toggleAIFornCard()">
-      <div class="card-header-title">🤖 Recomendação de Fornecedor por IA</div>
-      <div class="card-header-sub">Análise automática com base no histórico de compras — clique para expandir</div>
-      <div id="ai-forn-chevron" style="transition:transform 0.2s;font-size:18px;color:var(--text-muted);">▼</div>
-    </div>
-    <div id="ai-forn-body" style="display:none;">
-      <div class="card-body" style="padding:14px 20px;">
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;">
-          <div>
-            <label class="form-label">Categoria para analisar</label>
-            <select class="form-select" id="ai-forn-cat" style="width:200px;"></select>
-          </div>
-          <button class="btn btn-primary" onclick="runAIFornecedor()" id="btn-ai-forn">
-            🤖 Analisar Fornecedores
-          </button>
-        </div>
-        <div id="ai-forn-result" style="font-size:14px;line-height:1.7;color:var(--text);white-space:pre-wrap;min-height:40px;"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Dashboard financeiro por fornecedor -->
-  <div class="card" style="margin-bottom:16px;">
-    <div class="card-header">
-      <div class="card-header-title">📊 Dashboard Financeiro — Limite × Utilizado por Fornecedor</div>
-    </div>
-    <div class="card-body">
-      <div style="position:relative;height:280px;">
-        <canvas id="chart-supp-limites"></canvas>
-      </div>
-    </div>
-  </div>
-
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:12px 0 6px;">
-    <span style="font-size:13px;font-weight:600;color:var(--text-muted);">Lista de Fornecedores</span>
+    <input type="search" class="form-input" id="sup-busca" placeholder="🔍 Buscar por nome, CNPJ, contato ou Pix..." oninput="supListPage=1;renderSuppliersList()" style="max-width:340px;font-size:13px;">
     <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
       <div style="display:flex;align-items:center;gap:8px;">
         <label style="font-size:12px;color:var(--text-muted);">Tipo</label>
@@ -276,7 +273,12 @@ document.querySelector('.main-content').insertAdjacentHTML('beforeend', `
           <option value="produtos">📦 Suprimentos</option>
           <option value="passagens">✈️ Passagens</option>
           <option value="frete">🚚 Fretes</option>
+          <option value="seguranca">🛡️ Segurança</option>
         </select>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <label style="font-size:12px;color:var(--text-muted);">Categoria</label>
+        <select class="form-select" id="sup-filter-cat" onchange="supListPage=1;renderSuppliersList()" style="font-size:12px;padding:5px 10px;width:auto;"><option value="">Todas</option></select>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
         <label style="font-size:12px;color:var(--text-muted);">Ordenar por</label>

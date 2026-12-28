@@ -2564,16 +2564,18 @@ const _ROLES_ROTULO = { diretor: 'Diretor', gerente: 'Gerente', coordenador: 'Co
 // aparece lá (desmarcada) na primeira vez que o admin abrir a tela; não
 // precisa mais forçar _MOD_PAGES sempre aberta por baixo dos panos, e isso
 // permitia desmarcar Passagens/Fretes/Diretoria sem efeito nenhum.
+// O Painel de Fornecedores acompanha a Consulta (permissões salvas antes dele não o listam).
+const _comPainelForn = ps => { if (ps?.has('fornecedores-consulta')) ps.add('fornecedores-painel'); return ps; };
 function permSetDe(role) {
   if (role === 'admin') return 'ALL';
   // Perfil criado na tela Usuários → Perfis: só as abas marcadas (se não carregou, nada).
-  if (String(role).startsWith('p_')) return new Set(window.PERFIS?.[role]?.paginas || []);
+  if (String(role).startsWith('p_')) return _comPainelForn(new Set(window.PERFIS?.[role]?.paginas || []));
   const ajuste = window.PERFIS?.[role];
   if (ajuste && Object.keys(ajuste.modulos || {}).length) {
     // Perfil antigo com abas escolhidas na tela; o que não é escolhível (usuários etc.) continua como era.
     const ps = new Set(ajuste.paginas || []), padrao = _permPadrao(role);
     ['users', 'produtividade', 'minha-rotina', 'permissoes'].forEach(p => { if (padrao?.has(p)) ps.add(p); });
-    return ps;
+    return _comPainelForn(ps);
   }
   return _permPadrao(role);
 }
@@ -2586,7 +2588,7 @@ function _permPadrao(role) {
   // Patrimônio: regra fixa (só direção, gerência e coordenação), igual à do banco.
   const pat = ['diretor', 'gerente', 'coordenador'].includes(role);
   ['pat-painel', 'pat-inventario', 'pat-locais', 'pat-tipos'].forEach(p => (pat ? ps.add(p) : ps.delete(p)));
-  return ps;
+  return _comPainelForn(ps);
 }
 window.permSetDe = permSetDe;
 

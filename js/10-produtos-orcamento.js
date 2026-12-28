@@ -1806,72 +1806,7 @@ async function loadSuppliers() {
       return;
     }
     renderSuppliersList();
-    renderSuppDashboard();
-
-    // Check 50% limit alerts
-    suppliersCache.forEach(s => {
-      if (s.limite > 0 && s.utilizado > 0) {
-        const pct = s.utilizado / s.limite;
-        if (pct >= 0.5) {
-          showToast(`⚠️ Fornecedor "${s.nome}": ${Math.round(pct*100)}% do limite utilizado!`);
-        }
-      }
-    });
   } catch(e) { wrap.innerHTML = `<div class="alert alert-danger visible">Erro: ${e.message}</div>`; }
-}
-
-function renderSuppliersList() {
-  const wrap = document.getElementById('supplier-list-wrap');
-  if (!wrap || !suppliersCache.length) return;
-  const sort = document.getElementById('sup-sort')?.value || 'alpha';
-  const tipoFiltro = document.getElementById('sup-filter-tipo')?.value || '';
-  const filtrada = tipoFiltro
-    ? suppliersCache.filter(s => Array.isArray(s.tipos) && s.tipos.includes(tipoFiltro))
-    : suppliersCache;
-  const lista = filtrada.slice().sort((a, b) => {
-    if (sort === 'alpha-desc')  return String(b.nome||'').localeCompare(String(a.nome||''), 'pt-BR');
-    if (sort === 'limite-desc') return (Number(b.limite)||0) - (Number(a.limite)||0);
-    if (sort === 'limite-asc')  return (Number(a.limite)||0) - (Number(b.limite)||0);
-    return String(a.nome||'').localeCompare(String(b.nome||''), 'pt-BR'); // alpha default
-  });
-  if (!lista.length) {
-    wrap.innerHTML = '<div class="empty-state"><div class="empty-state-icon">🔍</div><div class="empty-state-title">Nenhum fornecedor nesse tipo</div><div>Marque o tipo no cadastro do fornecedor, ou mude o filtro acima.</div></div>';
-    return;
-  }
-  const pagObjSup = paginar(lista, supListPage);
-  wrap.innerHTML = pagObjSup.itens.map(s => renderSupplierCard(s)).join('') + paginacaoHTML(pagObjSup, 'supListGoToPage');
-}
-window.renderSuppliersList = renderSuppliersList;
-let supListPage = 1;
-function supListGoToPage(p) { supListPage = p; renderSuppliersList(); }
-window.supListGoToPage = supListGoToPage;
-
-function renderSupplierCard(s) {
-  const limite  = parseFloat(s.limite) || 0;
-  const pct     = limite > 0 ? (parseFloat(s.utilizado) || 0) / limite * 100 : 0;
-  const alertTag = pct >= 90 ? `<span class="badge badge-danger" style="font-size:11px;">🔴 Limite crítico</span>`
-                 : pct >= 50 ? `<span class="badge badge-warn" style="font-size:11px;">⚠️ Acima de 50%</span>` : '';
-
-  let ultimoContato = '<span style="color:var(--text-muted);font-size:12px;">Nunca contatado</span>';
-  if (s.ultimoContato) {
-    const uc = s.ultimoContato;
-    const dataFmt = uc.data ? new Date(uc.data + 'T00:00:00').toLocaleDateString('pt-BR', { day:'2-digit', month:'short' }) : '—';
-    ultimoContato = `<span style="font-size:12px;color:var(--text-muted);">📞 Último contato: <strong>${dataFmt}</strong> via ${uc.canal || '—'}${uc.obs ? ` — <em>${uc.obs.substring(0,40)}${uc.obs.length>40?'…':''}</em>` : ''}</span>`;
-  }
-
-  return `<div class="supplier-card" data-sup-id="${s.id}" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:14px 18px;">
-    <div style="display:flex;flex-direction:column;gap:4px;min-width:0;">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="supplier-name" style="font-size:15px;font-weight:700;">${s.nome}</span>
-        ${alertTag}
-      </div>
-      ${ultimoContato}
-    </div>
-    <div style="display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;">
-      <button class="btn btn-primary btn-sm" onclick="abrirFornecedorModal('${s.id}')">Ver dados</button>
-      <button class="btn btn-danger btn-sm" onclick="deleteSupplier('${s.id}','${s.nome.replace(/'/g,"\\'")}')">Remover</button>
-    </div>
-  </div>`;
 }
 
 // ── Modal de fornecedor (Informações + Contatos) ──────────────────────────────
@@ -1933,6 +1868,7 @@ async function abrirFornecedorModal(id) {
         ${tel ? `<button class="btn btn-outline btn-sm" onclick="abrirWhatsAppFornecedor('${tel.replace(/'/g,"\\'")}','${s.nome.replace(/'/g,"\\'")}')">📲 WhatsApp</button>` : ''}
         <button class="btn btn-outline btn-sm" onclick="abrirHistoricoFornecedor('${s.id}','${s.nome.replace(/'/g,"\\'")}')">📋 Histórico de compras</button>
         <button class="btn btn-primary btn-sm" onclick="closeModal('modal-fornecedor');editSupplier('${s.id}')">✏️ Editar dados</button>
+        <button class="btn btn-danger btn-sm" onclick="closeModal('modal-fornecedor');deleteSupplier('${s.id}','${s.nome.replace(/'/g,"\\'")}')">Remover</button>
       </div>
     </div>
 
