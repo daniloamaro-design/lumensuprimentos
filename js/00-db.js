@@ -8,6 +8,9 @@
   const SUPABASE_URL = 'https://saalwqfjhnvleltqfftr.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_N23E2SHI9SBehB8-f-OF3g_W_8T2JEk';
 
+  // Lido antes do cliente limpar o endereço: a pessoa veio do link de "criar/trocar senha".
+  window._recuperandoSenha = /type=(recovery|invite)/.test(window.location.hash);
+
   const _sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true },
   });

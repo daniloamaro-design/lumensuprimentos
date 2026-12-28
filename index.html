@@ -13,7 +13,7 @@
 
   <!-- Supabase (substitui o Firebase) + camada de compatibilidade -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/00-db.js?v=21"></script>
+  <script src="js/00-db.js?v=22"></script>
 <script src="js/propostas-semanais.js?v=2"></script>
 
   <!-- jsPDF para geração de PDF -->
@@ -1051,18 +1051,35 @@
         <div class="page-title">Gerenciar Usuários</div>
         <div class="page-sub">Aprove ou gerencie o acesso ao sistema</div>
       </div>
-      <div class="card">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <button class="btn btn-primary" id="usr-aba-ativos" style="width:auto;" onclick="usrAba('ativos')">👥 Usuários ativos</button>
+        <button class="btn btn-outline" id="usr-aba-pendentes" style="width:auto;" onclick="usrAba('pendentes')">⏳ Aguardando aprovação <span id="usr-qtd-pendentes"></span></button>
+        <button class="btn btn-outline" id="usr-aba-novo" style="width:auto;" onclick="usrAba('novo')">➕ Novo usuário</button>
+        <button class="btn btn-outline" id="usr-aba-revogados" style="width:auto;" onclick="usrAba('revogados')">🚫 Acessos revogados</button>
+      </div>
+      <div class="card" id="usr-painel-pendentes" style="display:none;">
         <div class="card-header"><div class="card-header-title">Aguardando Aprovação</div></div>
         <div class="card-body" id="pending-users-list"><div class="loading-state"><div class="spinner spinner-dark"></div>Carregando...</div></div>
       </div>
-      <div class="card">
+      <div class="card" id="usr-painel-ativos">
         <div class="card-header"><div class="card-header-title">Usuários Ativos</div></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Nome</th><th>E-mail</th><th>Casa</th><th>Perfil</th><th>Ações</th></tr></thead>
           <tbody id="active-users-tbody"></tbody>
         </table></div>
       </div>
-      <div class="card">
+      <div class="card" id="usr-painel-novo" style="display:none;">
+        <div class="card-header"><div class="card-header-title">➕ Novo usuário</div></div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:14px;max-width:480px;">
+          <div><label class="form-label">Nome *</label><input type="text" class="form-input" id="novo-user-name" placeholder="Nome da pessoa"></div>
+          <div><label class="form-label">E-mail *</label><input type="email" class="form-input" id="novo-user-email" placeholder="email@exemplo.com" autocomplete="off"></div>
+          <div><label class="form-label">Perfil de acesso *</label><select class="form-select" id="novo-user-role" onchange="usrPerfilNovo()"></select></div>
+          <div id="novo-user-house-wrap" style="display:none;"><label class="form-label">Casa *</label><select class="form-select" id="novo-user-house"></select></div>
+          <div style="font-size:12px;color:var(--text-muted);">A pessoa recebe um e-mail com um link para criar a própria senha.</div>
+          <button class="btn btn-primary" id="novo-user-ok" onclick="usrCriar()">Criar usuário</button>
+        </div>
+      </div>
+      <div class="card" id="usr-painel-revogados" style="display:none;">
         <div class="card-header"><div class="card-header-title">🚫 Acesso Revogado</div></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Nome</th><th>E-mail</th><th>Casa</th><th>Perfil</th><th>Ações</th></tr></thead>
@@ -3931,7 +3948,7 @@
 <script src="js/02-auth.js?v=14"></script>
 <script src="js/03-navegacao.js?v=2"></script>
 <script src="js/04-percapita.js?v=32"></script>
-<script src="js/05-cadastros.js?v=4"></script>
+<script src="js/05-cadastros.js?v=5"></script>
 <script src="js/06-pedidos.js?v=42"></script>
 <script src="js/07-estoque-ia-form.js?v=11"></script>
 <script src="js/08-orcamento-casas.js?v=16"></script>
@@ -4049,6 +4066,7 @@
 <script src="js/36-aprovados-fornecedor.js?v=2"></script>
 <script src="js/37-recalc-vencimentos.js?v=1"></script>
 <script src="js/38-patrimonio.js?v=5"></script>
+<script src="js/39-usuarios.js?v=1"></script>
 
 <!-- MODAL: NOVA SOLICITAÇÃO DE VARIEDADES -->
 <div class="modal-overlay hidden" id="modal-nova-var">

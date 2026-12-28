@@ -31,6 +31,9 @@ async function loadUsers() {
   const approved = snap.docs.filter(d => d.data().status === 'approved');
   const revoked = snap.docs.filter(d => d.data().status === 'rejected');
 
+  const qtdPend = document.getElementById('usr-qtd-pendentes');
+  if (qtdPend) qtdPend.textContent = pending.length ? `(${pending.length})` : '';
+
   const pendingEl = document.getElementById('pending-users-list');
   if (pending.length === 0) {
     pendingEl.innerHTML = '<div class="empty-state"><div class="empty-state-icon">✅</div><div class="empty-state-title">Nenhuma solicitação pendente</div></div>';
