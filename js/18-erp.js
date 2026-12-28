@@ -2571,7 +2571,7 @@ function permSetDe(role) {
   const ps = new Set(base);
   // Patrimônio: regra fixa (só direção, gerência e coordenação), igual à do banco.
   const pat = ['diretor', 'gerente', 'coordenador'].includes(role);
-  ['pat-painel', 'pat-inventario', 'pat-tipos'].forEach(p => (pat ? ps.add(p) : ps.delete(p)));
+  ['pat-painel', 'pat-inventario', 'pat-locais', 'pat-tipos'].forEach(p => (pat ? ps.add(p) : ps.delete(p)));
   return ps;
 }
 window.permSetDe = permSetDe;
