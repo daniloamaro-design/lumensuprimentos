@@ -74,6 +74,7 @@ function mostrarTelaInicio() {
 
   const cont = document.getElementById('inicio-modulos');
   if (cont) {
+    organizarModulos();   // mesma ordem alfabética da faixa de módulos
     const visiveis = [...document.querySelectorAll('#modulo-switcher .modulo-btn')]
       .filter(b => b.style.display !== 'none');
     cont.innerHTML = visiveis.map(b => {
@@ -87,6 +88,7 @@ function mostrarTelaInicio() {
   }
 
   tela.style.display = 'flex';
+  organizarModulos();     // só com a tela visível dá para medir a largura
 }
 window.mostrarTelaInicio = mostrarTelaInicio;
 
@@ -2695,4 +2697,37 @@ window.salvarPermissoes = salvarPermissoes;
   if (window.ResizeObserver) new ResizeObserver(ajustar).observe(bar);
   window.addEventListener('resize', ajustar);
   ajustar();
+})();
+
+/* ══ Módulos em ordem alfabética, todos do mesmo tamanho e com as linhas equilibradas ══ */
+// Quantas colunas usar: de preferência um divisor da quantidade (todas as linhas iguais).
+function colunasModulos(qtd, largura, minima, vao) {
+  const max = Math.max(1, Math.min(qtd, Math.floor((largura + vao) / (minima + vao))));
+  for (let c = max; c >= Math.ceil(max / 2); c--) if (qtd % c === 0) return c;
+  return Math.ceil(qtd / Math.ceil(qtd / max));   // quantidade que não divide: diferença mínima entre as linhas
+}
+function organizarModulos() {
+  const faixa = document.getElementById('modulo-switcher');
+  if (!faixa) return;
+  const nome = b => b.textContent.trim().replace(/^[^\p{L}]+/u, '');
+  const atuais = [...faixa.querySelectorAll('.modulo-btn')];
+  const ordem = [...atuais].sort((a, b) => nome(a).localeCompare(nome(b), 'pt-BR'));
+  if (ordem.some((b, i) => b !== atuais[i])) ordem.forEach(b => faixa.appendChild(b));
+  const visiveis = ordem.filter(b => b.style.display !== 'none').length;
+  if (!visiveis) return;
+  const estreita = window.innerWidth <= 768;
+  [[faixa, estreita ? 100 : 150, 8], [document.getElementById('inicio-modulos'), 140, 14]].forEach(([el, min, vao]) => {
+    if (el && el.clientWidth) el.style.setProperty('--mod-cols', colunasModulos(visiveis, el.clientWidth, min, vao));
+  });
+}
+window.organizarModulos = organizarModulos;
+(function () {
+  const faixa = document.getElementById('modulo-switcher');
+  if (!faixa) return;
+  // permissões mostram/escondem botões depois do login: recalcula quando isso acontece
+  new MutationObserver(ms => { if (ms.some(m => m.target !== faixa)) organizarModulos(); })
+    .observe(faixa, { subtree: true, attributes: true, attributeFilter: ['style'] });
+  if (window.ResizeObserver) new ResizeObserver(() => organizarModulos()).observe(faixa);
+  window.addEventListener('resize', organizarModulos);
+  organizarModulos();
 })();
