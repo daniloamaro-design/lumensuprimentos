@@ -831,7 +831,7 @@ async function spgSalvarNFVar(id) {
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
   try {
     const seguro = arq.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9._-]+/g, '_');
-    const up = await storage.ref(`pedidos/${id}/nf_${Date.now()}_${seguro}`).put(arq);
+    const up = await firebase.storage().ref(`pedidos/${id}/nf_${Date.now()}_${seguro}`).put(arq);
     const chave = await up.ref.getDownloadURL();
     await db.collection('compras_financeiro').doc(id).update({
       nfFileUrl: chave, nfFileName: arq.name,

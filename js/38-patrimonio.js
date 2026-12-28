@@ -191,7 +191,7 @@ async function _patReduzirImagem(arq) {
 async function _patEnviarArquivo(arquivo, prefixo) {
   const final = await _patReduzirImagem(arquivo);
   const nome = final.name.normalize('NFD').replace(/[^\w.\-]+/g, '_');
-  const up = await storage.ref(`pedidos/patrimonio/${prefixo || ''}${Date.now()}_${nome}`).put(final);
+  const up = await firebase.storage().ref(`pedidos/patrimonio/${prefixo || ''}${Date.now()}_${nome}`).put(final);
   return up.ref.getDownloadURL();
 }
 const _patFalhaArquivo = (oque, e) => alert(`${oque}\n\nMotivo informado pelo servidor: ${e.message || e}\n\nTire um print desta mensagem.`);
