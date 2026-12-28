@@ -372,6 +372,9 @@ async function showApp() {
   // U4: carrega as permissões editáveis (perfil × página) antes de montar o menu.
   if (typeof carregarPermissoes === 'function') { await carregarPermissoes(); }
 
+  // Gestão vê usuários, produtividade, centro de custo etc. no módulo Coordenador (css .so-gestao/.so-operacional)
+  document.getElementById('sidebar')?.classList.toggle('nivel-gestao', isAdminLevel);
+
   // Administracao: somente adminLevel
   document.getElementById('sidebar-admin').style.display = isAdminLevel ? 'block' : 'none';
 

@@ -11,6 +11,18 @@ async function loadPendingCount() {
     } else { badge.classList.add('hidden'); }
   }
   // s-pending foi removido do painel — ignorar silenciosamente
+  atualizarContadorCoord();
+}
+
+// Soma as bolinhas de Usuários + Ajustes Solicitados no botão do módulo Coordenador.
+function atualizarContadorCoord() {
+  const btn = document.getElementById('btn-mod-coord');
+  if (!btn) return;
+  const total = ['badge-pending', 'badge-ajustes'].reduce((t, id) => {
+    const b = document.getElementById(id);
+    return t + (b && !b.classList.contains('hidden') ? (parseInt(b.textContent) || 0) : 0);
+  }, 0);
+  if (total) btn.dataset.pend = total; else delete btn.dataset.pend;
 }
 
 async function loadUsers() {

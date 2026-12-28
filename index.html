@@ -29,7 +29,7 @@
   <!-- SheetJS para leitura e exportação de Excel -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/estilos.css?v=27">
+  <link rel="stylesheet" href="css/estilos.css?v=28">
 </head>
 <body>
 
@@ -428,6 +428,36 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
         Gerenciar Setores
       </button>
+      <button class="sidebar-item so-gestao" data-page="users" onclick="goPageMobile('users')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Usuários
+        <span class="sidebar-badge hidden" id="badge-pending">0</span>
+      </button>
+      <button class="sidebar-item so-gestao" data-page="produtividade" onclick="goPageMobile('produtividade')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="8" width="5" height="13" rx="1"/><rect x="17" y="5" width="5" height="16" rx="1"/></svg>
+        Produtividade
+      </button>
+      <button class="sidebar-item so-gestao" onclick="openAjustesAdmin()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        Ajustes Solicitados
+        <span class="sidebar-badge hidden" id="badge-ajustes">0</span>
+      </button>
+      <button class="sidebar-item so-gestao" data-page="manage-cc" onclick="goPageMobile('manage-cc')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        Gerenciar Centro de Custo
+      </button>
+      <button class="sidebar-item so-gestao" data-page="percapita-financeiro" onclick="goPageMobile('percapita-financeiro')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        Per Capita Financeiro
+      </button>
+      <button class="sidebar-item so-gestao" data-page="inventario" onclick="goPageMobile('inventario')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="11" y2="16"/></svg>
+        Contagem de Inventário
+      </button>
+      <button class="sidebar-item so-gestao" data-page="consumo-alimentar" onclick="goPageMobile('consumo-alimentar')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg>
+        Consumo Alimentar
+      </button>
       <button class="sidebar-item" data-page="coord-guia" onclick="goPageMobile('coord-guia')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         Guia e Atualizações
@@ -443,11 +473,6 @@
       <button class="sidebar-item" data-page="importar-precos" onclick="goPageMobile('importar-precos')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Importar Preços (NF)
-      </button>
-      <button class="sidebar-item" data-page="users" onclick="goPageMobile('users')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        Usuários
-        <span class="sidebar-badge hidden" id="badge-pending">0</span>
       </button>
       <button class="sidebar-item" data-page="houses" onclick="goPageMobile('houses')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -469,26 +494,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="7" height="7" rx="1"/><rect x="15" y="3" width="7" height="7" rx="1"/><rect x="2" y="14" width="7" height="7" rx="1"/><rect x="15" y="14" width="7" height="7" rx="1"/></svg>
         Gerenciar Categorias
       </button>
-      <button class="sidebar-item" data-page="percapita-financeiro" onclick="goPageMobile('percapita-financeiro')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-        Per Capita Financeiro
-      </button>
-      <button class="sidebar-item" data-page="manage-cc" onclick="goPageMobile('manage-cc')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-        Gerenciar Centro de Custo
-      </button>
       <button class="sidebar-item" data-page="all-orders" onclick="goPageMobile('all-orders')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
         Todos os Pedidos
-      </button>
-      <button class="sidebar-item" onclick="openAjustesAdmin()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-        Ajustes Solicitados
-        <span class="sidebar-badge hidden" id="badge-ajustes">0</span>
-      </button>
-      <button class="sidebar-item" data-page="produtividade" onclick="goPageMobile('produtividade')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5" height="18" rx="1"/><rect x="10" y="8" width="5" height="13" rx="1"/><rect x="17" y="5" width="5" height="16" rx="1"/></svg>
-        Produtividade
       </button>
     </div>
     <!-- SIDEBAR: ESTOQUE / COMPRAS (unificado) -->
@@ -514,7 +522,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
         Estoque Atual
       </button>
-      <button class="sidebar-item" data-page="inventario" onclick="goPageMobile('inventario')">
+      <button class="sidebar-item so-operacional" data-page="inventario" onclick="goPageMobile('inventario')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="11" y2="16"/></svg>
         Contagem de Inventário
       </button>
@@ -565,7 +573,7 @@
       </button>
       <!-- Consumo Alimentar (novo método): compras + gestão; liberação por perfil na tela Permissões -->
       <div class="compras-only" style="display:none;">
-        <button class="sidebar-item" data-page="consumo-alimentar" onclick="goPageMobile('consumo-alimentar')">
+        <button class="sidebar-item so-operacional" data-page="consumo-alimentar" onclick="goPageMobile('consumo-alimentar')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3zm0 0v7"/></svg>
           Consumo Alimentar
         </button>
@@ -594,7 +602,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="7" height="7" rx="1"/><rect x="15" y="3" width="7" height="7" rx="1"/><rect x="2" y="14" width="7" height="7" rx="1"/><rect x="15" y="14" width="7" height="7" rx="1"/></svg>
           Gerenciar Categorias
         </button>
-        <button class="sidebar-item" data-page="manage-cc" onclick="goPageMobile('manage-cc')">
+        <button class="sidebar-item so-operacional" data-page="manage-cc" onclick="goPageMobile('manage-cc')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
           Gerenciar Centro de Custo
         </button>
@@ -3916,10 +3924,10 @@
      SCRIPTS
      ════════════════════════════════════════════════════════════ -->
 <script src="js/01-core.js?v=10"></script>
-<script src="js/02-auth.js?v=13"></script>
+<script src="js/02-auth.js?v=14"></script>
 <script src="js/03-navegacao.js?v=2"></script>
-<script src="js/04-percapita.js?v=30"></script>
-<script src="js/05-cadastros.js?v=3"></script>
+<script src="js/04-percapita.js?v=31"></script>
+<script src="js/05-cadastros.js?v=4"></script>
 <script src="js/06-pedidos.js?v=42"></script>
 <script src="js/07-estoque-ia-form.js?v=11"></script>
 <script src="js/08-orcamento-casas.js?v=16"></script>
@@ -3933,7 +3941,7 @@
 <script src="js/16-chat-ia.js?v=2"></script>
 <script src="js/17-metas-wrappers.js?v=2"></script>
 <script src="js/cidades-brasil.js?v=1"></script>
-<script src="js/18-erp.js?v=75"></script>
+<script src="js/18-erp.js?v=76"></script>
 <script src="js/19-dashboard-diretoria.js?v=10"></script>
 <script src="js/20-percapita-diretoria.js?v=2"></script>
 <!-- CHAT IA FLUTUANTE -->
@@ -4031,7 +4039,7 @@
 <script src="js/29-consumo-alimentar.js?v=6"></script>
 <script src="js/30-consumo-alimentar-etapa2.js?v=1"></script>
 <script src="js/31-coord-ferias.js?v=1"></script>
-<script src="js/33-rotina-equipe.js?v=2"></script>
+<script src="js/33-rotina-equipe.js?v=3"></script>
 <script src="js/34-nova-guia.js?v=1"></script>
 <script src="js/35-conferencia-nf.js?v=6"></script>
 <script src="js/36-aprovados-fornecedor.js?v=2"></script>

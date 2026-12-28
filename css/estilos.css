@@ -1243,7 +1243,12 @@
 .sidebar[data-mod="financeiro"]   .sidebar-section[data-modulo]:not([data-modulo="financeiro"]),
 .sidebar[data-mod="diretoria"]    .sidebar-section[data-modulo]:not([data-modulo="diretoria"]),
 .sidebar[data-mod="patrimonio"]   .sidebar-section[data-modulo]:not([data-modulo="patrimonio"]),
-.sidebar[data-mod="fornecedores"] .sidebar-section[data-modulo]:not([data-modulo="fornecedores"]){display:none !important;}
+.sidebar[data-mod="fornecedores"] .sidebar-section[data-modulo]:not([data-modulo="fornecedores"]),
+.sidebar[data-mod="seguranca"]    .sidebar-section[data-modulo]:not([data-modulo="seguranca"]),
+.sidebar[data-mod="coord"]        .sidebar-section[data-modulo]:not([data-modulo="coord"]){display:none !important;}
+/* Telas que a gestão acessa pelo Coordenador e os demais perfis continuam acessando pelo Suprimentos */
+.sidebar.nivel-gestao .so-operacional,
+.sidebar:not(.nivel-gestao) .so-gestao{display:none !important;}
 
 /* ══ Tabela de Permissões (U4) — cabeçalho e coluna fixos, tema escuro ══ */
 #permissoes-conteudo .perm-scroll{max-height:calc(100vh - 240px);overflow:auto;border:1px solid var(--border);border-radius:10px;}
@@ -1429,6 +1434,25 @@ table { min-width: 0 !important; }
 .spg-resumo-item span:last-child{white-space:nowrap;color:var(--text);}
 .spg-resumo-item button{border:0;background:transparent;color:var(--danger);cursor:pointer;margin-left:6px;}
 @media (max-width:700px){.spg-resumo-chips{flex-basis:100%;max-height:72px;overflow:auto;}.spg-resumo-total b{font-size:17px;}}
+
+/* Contador de pendências no botão do módulo Coordenador */
+.modulo-btn[data-pend]::after{content:attr(data-pend);min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:800;line-height:19px;text-align:center;}
+
+/* Janela de pendências ao abrir o sistema (acima da tela de escolha de módulo) */
+#alerta-pend{position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;}
+.alerta-caixa{width:min(760px,100%);max-height:90vh;display:flex;flex-direction:column;background:var(--surface);color:var(--text);border:1px solid var(--border);border-top:5px solid var(--warn);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.45);}
+.alerta-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 24px 12px;}
+.alerta-titulo{font-size:22px;font-weight:800;}
+.alerta-sub{font-size:13.5px;color:var(--text-muted);margin-top:2px;}
+.alerta-x{border:0;background:transparent;color:var(--text-muted);font-size:22px;cursor:pointer;}
+.alerta-lista{overflow:auto;padding:4px 24px;display:flex;flex-direction:column;gap:10px;}
+.alerta-item{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px 18px;border:1px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);cursor:pointer;font-size:16px;font-weight:600;}
+.alerta-item:hover{border-color:var(--lumen);}
+.alerta-icone{font-size:26px;}
+.alerta-texto{flex:1;min-width:0;}
+.alerta-abrir{color:var(--lumen);font-size:13px;font-weight:700;white-space:nowrap;}
+.alerta-rodape{display:flex;justify-content:flex-end;padding:14px 24px 20px;}
+@media (max-width:600px){.alerta-titulo{font-size:18px;}.alerta-item{font-size:14px;padding:12px;}}
 
 /* ══ Painel do Frete (indicadores) ══ */
 .frtp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;}

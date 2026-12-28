@@ -589,7 +589,9 @@ function goPage(page) {
         .onSnapshot(() => { if (window._currentActivePage === 'var-solicitacoes') loadVarSolicitacoes(); });
     }, 50);
   }
-  const activeBtn = document.querySelector(`.sidebar-item[data-page="${page}"]`);
+  // algumas telas têm um botão em cada módulo (gestão x operação): destaca o que está visível
+  const botoesDaPagina = [...document.querySelectorAll(`.sidebar-item[data-page="${page}"]`)];
+  const activeBtn = botoesDaPagina.find(b => b.offsetParent !== null) || botoesDaPagina[0];
   if (activeBtn) activeBtn.classList.add('active');
 
   // Update mobile bottom nav active state
@@ -1149,6 +1151,7 @@ async function loadAjustesBadge() {
     if (!badge) return;
     if (total > 0) { badge.textContent = total; badge.classList.remove('hidden'); }
     else { badge.classList.add('hidden'); }
+    if (typeof atualizarContadorCoord === 'function') atualizarContadorCoord();
   } catch(e) {}
 }
 // ─────────────────────────────────────────────

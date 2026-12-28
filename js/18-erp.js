@@ -44,7 +44,8 @@ function sincronizarModuloDaPagina(page) {
   const nav = document.getElementById('sidebar');
   if (!nav || !page) return;
   // Gerenciar Setores (var-setores) fica no módulo Coordenador; as demais telas var-* são do módulo Variedades
-  const alvo = page === 'var-setores' ? 'coord' : String(page).startsWith('var-') ? 'variedades' : String(page).startsWith('pat-') ? 'patrimonio' : (nav.dataset.mod === 'variedades' ? 'suprimentos' : null);
+  const noCoord = nav.classList.contains('nivel-gestao') && ['users', 'produtividade', 'manage-cc', 'percapita-financeiro', 'inventario', 'consumo-alimentar'].includes(page);
+  const alvo = (page === 'var-setores' || noCoord) ? 'coord' : String(page).startsWith('var-') ? 'variedades' : String(page).startsWith('pat-') ? 'patrimonio' : (nav.dataset.mod === 'variedades' ? 'suprimentos' : null);
   if (!alvo || nav.dataset.mod === alvo) return;
   nav.dataset.mod = alvo;
   document.querySelectorAll('.modulo-btn').forEach(b => b.classList.toggle('ativo', b.dataset.mod === alvo));

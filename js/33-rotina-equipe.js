@@ -504,10 +504,13 @@ window.verificarMinhaRotina = verificarMinhaRotina;
 
 // ═══════════════════════════════════════════════════════════════════════
 //  ALERTA DE PENDÊNCIAS AO ENTRAR (só gestão)
-//  Uma janelinha com o que está esperando decisão. Só CONTAGENS (sem baixar linhas),
-//  uma vez por sessão de login; o mesmo resumo vai para o sino. Sem consulta repetida.
+//  Janela grande no centro da tela com o que está esperando decisão. Só CONTAGENS (sem baixar
+//  linhas), a cada vez que o sistema é aberto; o mesmo resumo vai para o sino.
 // ═══════════════════════════════════════════════════════════════════════
 const _ALERTA_FONTES = [
+  { tabela: 'users', campo: 'status', valor: 'pending', icone: '👤', texto: n => n + (n === 1 ? ' usuário aguardando aprovação' : ' usuários aguardando aprovação'), pagina: 'users' },
+  { tabela: 'ajustes', campo: 'status', valor: 'pendente', icone: '✏️', texto: n => n + (n === 1 ? ' ajuste solicitado' : ' ajustes solicitados'), pagina: 'ajustes' },
+  { tabela: 'inventarios', campo: 'status', valor: 'pendente', icone: '📋', texto: n => n + (n === 1 ? ' contagem de inventário para conferir' : ' contagens de inventário para conferir'), pagina: 'ajustes' },
   { tabela: 'coord_rotina_pedidos', campo: 'status', valor: 'pendente', icone: '🕒', texto: n => n + (n === 1 ? ' atividade extra pedida pela equipe' : ' atividades extras pedidas pela equipe'), pagina: 'coord-rotina', aba: 'inbox' },
   { tabela: 'coord_rotina_sugestoes', campo: 'lida', valor: false, icone: '💬', texto: n => n + (n === 1 ? ' sugestão nova da equipe' : ' sugestões novas da equipe'), pagina: 'coord-rotina', aba: 'inbox' },
   { tabela: 'orders', campo: 'status', valor: 'andamento', icone: '💰', texto: n => n + (n === 1 ? ' pedido com orçamento para decidir' : ' pedidos com orçamento para decidir'), pagina: 'all-orders' },
@@ -519,8 +522,10 @@ async function iniciarAlertaPendencias(forcar) {
   try {
     const papel = (currentUserData && currentUserData.role) || '';
     if (!['admin', 'diretor', 'gerente', 'coordenador'].includes(papel) || !window._sb) return;
-    if (!forcar && sessionStorage.getItem('lumen_alerta_pend')) return;
-    sessionStorage.setItem('lumen_alerta_pend', '1');
+    // Uma vez a cada abertura do sistema (a renovação automática do login não reabre a janela).
+    const quem = (currentUser && currentUser.uid) || papel;
+    if (!forcar && window._alertaPendDe === quem) return;
+    window._alertaPendDe = quem;
     const linhas = [];
     for (const f of _ALERTA_FONTES) {
       try {
@@ -529,24 +534,39 @@ async function iniciarAlertaPendencias(forcar) {
       } catch (e) { /* tabela ainda não existe ou sem acesso: ignora esta fonte */ }
     }
     if (!linhas.length) return;
-    if (typeof adicionarNotificacao === 'function') linhas.forEach(l => adicionarNotificacao('Pendência: ' + l.texto(l.n), 'Toque para abrir', 'warn', l.pagina));
+    if (typeof adicionarNotificacao === 'function') linhas.forEach(l => adicionarNotificacao('Pendência: ' + l.texto(l.n), 'Toque para abrir', 'warn', l.pagina === 'ajustes' ? 'dashboard' : l.pagina));
     _alertaMostrar(linhas);
   } catch (e) { console.warn('iniciarAlertaPendencias', e); }
 }
 window.iniciarAlertaPendencias = iniciarAlertaPendencias;
 
 function _alertaMostrar(linhas) {
-  const antigo = document.getElementById('alerta-pend'); if (antigo) antigo.remove();
+  _alertaFechar();
+  const total = linhas.reduce((t, l) => t + l.n, 0);
   const d = document.createElement('div'); d.id = 'alerta-pend';
-  d.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9999;width:min(360px,calc(100vw - 36px));background:var(--surface,#fff);color:var(--text);border:1px solid var(--border);border-left:4px solid var(--warn,#d97706);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:14px 16px;font-size:13px';
-  d.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:14px">🔔 Pendências para você</b><button onclick="document.getElementById(\'alerta-pend\').remove()" style="border:0;background:transparent;color:var(--text-muted);font-size:18px;cursor:pointer">✕</button></div>'
-    + linhas.map(l => `<div onclick="alertaIr('${l.pagina}','${l.aba || ''}')" style="cursor:pointer;padding:7px 4px;border-top:1px solid var(--border)">${l.icone} ${_rEsc(l.texto(l.n))} <span style="color:var(--lumen);float:right">abrir ›</span></div>`).join('');
+  d.onclick = e => { if (e.target === d) _alertaFechar(); };
+  d.innerHTML = `<div class="alerta-caixa" role="dialog" aria-label="Pendências para você">
+    <div class="alerta-topo">
+      <div><div class="alerta-titulo">🔔 Pendências para você</div><div class="alerta-sub">${total} ${total === 1 ? 'item esperando' : 'itens esperando'} a sua atenção</div></div>
+      <button class="alerta-x" onclick="_alertaFechar()" title="Fechar">✕</button>
+    </div>
+    <div class="alerta-lista">${linhas.map(l => `<button class="alerta-item" onclick="alertaIr('${l.pagina}','${l.aba || ''}')">
+      <span class="alerta-icone">${l.icone}</span><span class="alerta-texto">${_rEsc(l.texto(l.n))}</span><span class="alerta-abrir">Abrir ›</span></button>`).join('')}</div>
+    <div class="alerta-rodape"><button class="btn btn-secondary" onclick="_alertaFechar()">Ver depois</button></div>
+  </div>`;
   document.body.appendChild(d);
 }
+function _alertaFechar() { const d = document.getElementById('alerta-pend'); if (d) d.remove(); }
+window._alertaFechar = _alertaFechar;
 function alertaIr(pagina, aba) {
-  const d = document.getElementById('alerta-pend'); if (d) d.remove();
+  _alertaFechar();
+  // a tela de escolha de módulo fica por cima do app: sai da frente antes de navegar
+  const inicio = document.getElementById('inicio-screen'); if (inicio) inicio.style.display = 'none';
   if (aba) _rot.aba = aba;
-  goPage(pagina);
+  const nav = document.getElementById('sidebar');
+  const mod = ['users', 'ajustes', 'coord-rotina'].includes(pagina) ? 'coord' : pagina === 'all-orders' ? 'suprimentos' : null;
+  if (mod && nav) { nav.dataset.mod = mod; document.querySelectorAll('.modulo-btn').forEach(b => b.classList.toggle('ativo', b.dataset.mod === mod)); }
+  if (pagina === 'ajustes') openAjustesAdmin(); else goPage(pagina);
 }
 window.alertaIr = alertaIr;
 
