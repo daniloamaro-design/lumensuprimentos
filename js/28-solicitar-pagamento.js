@@ -663,12 +663,9 @@ function _spgPrazoDias(l) {
   return f.prazo === 'a_vista' ? 0 : (parseInt(f.prazo) || 0);
 }
 
-async function spgExportar(k) {
-  const c = _SPG[k], st = _spgEstado[k];
-  const sel = st.lista.filter(l => st.sel.has(l.id));
-  if (!sel.length || _spgBloquear(k)) return;
-  await _caGarantirFornecedores();
-  const mapaDocs = _caMapaDocs();
+// Linhas no layout Conta Azul (usadas aqui e em Orçamentos → Aprovados por fornecedor).
+function _spgLinhasContaAzul(k, sel) {
+  const c = _SPG[k], mapaDocs = _caMapaDocs();
   const iso = v => { // aceita ISO ou dd/mm/aaaa
     const s = String(v || '').trim();
     let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00`);
@@ -701,6 +698,26 @@ async function spgExportar(k) {
     linhas.push([dtComp, dtVenc, '', -Math.abs(Math.round((Number(l.valor) || 0) * 100) / 100), c.fixos ? c.fixos.categoriaConta : (l.categoriaConta || ''), desc,
       l.fornecedor || '', _caDocPorNome(mapaDocs, l.fornecedor), c.fixos ? c.fixos.centroCustoNome : (l.centroCustoNome || ''), l.obs || '']);
   });
+  return { linhas, semVenc, semPrazo };
+}
+function _spgBaixarContaAzul(linhas, nomeArquivo) {
+  const ws = XLSX.utils.aoa_to_sheet(linhas, { cellDates: true });
+  for (let r = 1; r < linhas.length; r++) {
+    ['A', 'B'].forEach(col => { const cc = ws[col + (r + 1)]; if (cc && cc.v instanceof Date) { cc.t = 'd'; cc.z = 'dd/mm/yyyy'; } });
+    const h = ws['H' + (r + 1)]; _caFmtCelulaDoc(h);
+  }
+  ws['!cols'] = [{ wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 12 }, { wch: 26 }, { wch: 44 }, { wch: 30 }, { wch: 24 }, { wch: 24 }, { wch: 30 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Dados');
+  XLSX.writeFile(wb, nomeArquivo, { cellDates: true });
+}
+
+async function spgExportar(k) {
+  const c = _SPG[k], st = _spgEstado[k];
+  const sel = st.lista.filter(l => st.sel.has(l.id));
+  if (!sel.length || _spgBloquear(k)) return;
+  await _caGarantirFornecedores();
+  const { linhas, semVenc, semPrazo } = _spgLinhasContaAzul(k, sel);
   if (!_caConferirDocs(linhas)) return;
   // Avisos antes de baixar: NF com valor diferente do lançamento e vencimentos que não vieram do lançamento
   const divergentes = sel.filter(l => l._temNF && l._nfValor > 0 && Math.abs(l._nfValor - (l.parcelaTotal > 1 ? (Number(l.valorTotalPedido) || 0) : (Number(l.valor) || 0))) >= 0.01)
@@ -714,15 +731,7 @@ async function spgExportar(k) {
     msg += '\n\nBaixar a planilha mesmo assim?';
     if (!confirm(msg)) return;
   }
-  const ws = XLSX.utils.aoa_to_sheet(linhas, { cellDates: true });
-  for (let r = 1; r < linhas.length; r++) {
-    ['A', 'B'].forEach(col => { const cc = ws[col + (r + 1)]; if (cc && cc.v instanceof Date) { cc.t = 'd'; cc.z = 'dd/mm/yyyy'; } });
-    const h = ws['H' + (r + 1)]; _caFmtCelulaDoc(h);
-  }
-  ws['!cols'] = [{ wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 12 }, { wch: 26 }, { wch: 44 }, { wch: 30 }, { wch: 24 }, { wch: 24 }, { wch: 30 }];
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Dados');
-  XLSX.writeFile(wb, `${c.modulo}-Pagamento-${new Date().toISOString().slice(0, 10)}.xlsx`, { cellDates: true });
+  _spgBaixarContaAzul(linhas, `${c.modulo}-Pagamento-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 window.spgExportar = spgExportar;
 

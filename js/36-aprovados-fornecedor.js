@@ -22,7 +22,7 @@ function _apfdGarantirModal() {
         <button class="btn btn-outline btn-sm" onclick="apfdRapido('semana')">Esta semana</button>
         <button class="btn btn-primary btn-sm" onclick="apfdCarregar()">🔄 Buscar</button>
         <div><label class="form-label">Fornecedor</label><select class="form-select" id="apfd-forn" onchange="apfdRenderizar()"><option value="">Todos</option></select></div>
-        <button class="btn btn-outline btn-sm" onclick="apfdExportar()">📥 Exportar planilha</button>
+        <button class="btn btn-outline btn-sm" onclick="apfdExportar()">📥 Exportar planilha (Conta Azul)</button>
       </div>
       <div id="apfd-resumo" style="font-size:13px;margin-bottom:10px;"></div>
       <div id="apfd-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;"></div>
@@ -89,7 +89,7 @@ async function apfdCarregar() {
       const o = pedMap[q.orderId] || {};
       const quando = _apfdData(q.approvedAt) || _apfdData(q.coordenadorEm);
       const cats = (o.categories || []).map(c => (typeof CATEGORIAS !== 'undefined' && CATEGORIAS[c]) ? CATEGORIAS[c].nome : c).join(', ');
-      return { forn: q.fornecedorNome || '—', pedido: o.code || q.orderId || '', pedidoId: q.orderId, casa: o.house || '', cats,
+      return { forn: q.fornecedorNome || '—', fornId: q.fornecedorId || '', order: o, pedido: o.code || q.orderId || '', pedidoId: q.orderId, casa: o.house || '', cats,
         valor: _apfdValor(q, o), liberado: q.statusGerente === 'aprovado' || (!!o.status && o.status !== 'andamento' && o.status !== 'cancelado'), quando };   // pedido que já seguiu (liberado/concluído) não está mais aguardando o gerente, mesmo que o status da cotação tenha ficado 'pendente' (caminho antigo)
     });
     const sel = document.getElementById('apfd-forn'), atual = sel.value;
@@ -129,16 +129,47 @@ function apfdRenderizar() {
   </tr>`).join('') + `<tr><td colspan="4" style="text-align:right;font-weight:800;">TOTAL</td><td style="text-align:right;font-weight:800;">${_apfdBRL(total)}</td><td colspan="2"></td></tr>`;
 }
 
-function apfdExportar() {
-  const dados = _apfdFiltradas();
-  if (!dados.length) { showToast('Nada para exportar.'); return; }
-  const rows = [['Fornecedor', 'Pedido', 'Casa', 'Categorias', 'Valor aprovado (R$)', 'Situação', 'Quando']];
-  dados.forEach(l => rows.push([l.forn, l.pedido, l.casa, l.cats, l.valor, l.liberado ? 'Liberado' : 'Aguardando gerente', l.quando ? l.quando.toLocaleString('pt-BR') : '']));
-  rows.push([]); rows.push(['TOTAL', '', '', '', dados.reduce((s, l) => s + l.valor, 0)]);
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 34 }, { wch: 26 }, { wch: 26 }, { wch: 30 }, { wch: 18 }, { wch: 20 }, { wch: 18 }];
-  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Aprovados');
-  XLSX.writeFile(wb, 'aprovados_por_fornecedor_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+// Mesma planilha Conta Azul da aba Solicitar Pagamento. Usa o lançamento financeiro de cada pedido
+// (valor, vencimento, categoria, centro de custo); só entram aprovações já liberadas pelo gerente.
+async function apfdExportar() {
+  const filtradas = _apfdFiltradas(), dados = filtradas.filter(l => l.liberado);
+  if (!dados.length) { showToast(filtradas.length ? '⚠️ Nada liberado pelo gerente para exportar.' : 'Nada para exportar.'); return; }
+  try {
+    const ids = [...new Set(dados.map(l => l.pedidoId).filter(Boolean))];
+    const lancs = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const snap = await db.collection('compras_financeiro').where('pedidoId', 'in', ids.slice(i, i + 10)).get();
+      snap.docs.forEach(d => lancs.push({ id: d.id, ...d.data() }));
+    }
+    const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const mesmo = (l, x) => (l.fornId && x.fornecedorId === l.fornId) || norm(x.fornecedor) === norm(l.forn);
+    const filtroForn = (document.getElementById('apfd-forn') || {}).value || '';
+    const sel = lancs.filter(x => (!x.modulo || x.modulo === 'suprimentos') && (
+      dados.some(l => l.pedidoId === x.pedidoId && mesmo(l, x))
+      // NF complementar de outro fornecedor no mesmo pedido: entra quando não há filtro de fornecedor
+      || (!filtroForn && !_apfdLinhas.some(l => l.pedidoId === x.pedidoId && mesmo(l, x)) && dados.some(l => l.pedidoId === x.pedidoId))));
+    const semLanc = dados.filter(l => !sel.some(x => x.pedidoId === l.pedidoId && mesmo(l, x)));
+    const jaEnviados = sel.filter(x => x.pagamentoSolicitadoEm || x.pago === 'Sim');
+    const todos = sel.concat(semLanc.map(l => ({ pedidoId: l.pedidoId, pedidoRef: l.pedido, fornecedor: l.forn, fornecedorId: l.fornId,
+      destinatario: l.casa, classificacao: l.cats, valor: l.valor, catKey: (l.order.categories || [])[0] })));
+    await _caGarantirFornecedores();
+    await _spgPreparar(todos);
+    todos.sort((a, b) => String(a.fornecedor).localeCompare(String(b.fornecedor), 'pt-BR') || String(a.pedidoRef).localeCompare(String(b.pedidoRef)));
+    const { linhas, semPrazo } = _spgLinhasContaAzul('sup', todos);
+    if (!_caConferirDocs(linhas)) return;
+    const lim = a => a.slice(0, 10).map(x => '• ' + x).join('\n') + (a.length > 10 ? `\n… e mais ${a.length - 10}` : '');
+    const nomes = a => a.map(x => `${x.pedidoRef || x.pedido || ''} (${x.fornecedor || x.forn || ''})`);
+    const avisos = [];
+    const aguardando = filtradas.length - dados.length;
+    if (aguardando) avisos.push(`ℹ️ ${aguardando} aguardando o gerente ficaram de fora.`);
+    if (jaEnviados.length) avisos.push(`⚠️ ${jaEnviados.length} já com pagamento solicitado ou pago (cuidado para não lançar duas vezes no Conta Azul):\n${lim(nomes(jaEnviados))}`);
+    if (semLanc.length) avisos.push(`⚠️ ${semLanc.length} sem lançamento financeiro (saiu o valor aprovado):\n${lim(nomes(semLanc))}`);
+    const semCat = todos.filter(x => !x.categoriaConta || !(x.centroCustoId || x.centroCustoNome));
+    if (semCat.length) avisos.push(`⚠️ ${semCat.length} sem Categoria ou Centro de custo (preencha em Solicitar Pagamento):\n${lim(nomes(semCat))}`);
+    if (semPrazo.length) avisos.push(`⚠️ ${semPrazo.length} sem vencimento e sem prazo do fornecedor (saiu data do pedido + 7 dias):\n${lim(semPrazo)}`);
+    if (avisos.length && !confirm('Confira antes de enviar ao financeiro:\n\n' + avisos.join('\n\n') + '\n\nBaixar a planilha mesmo assim?')) return;
+    _spgBaixarContaAzul(linhas, `suprimentos-Aprovados-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  } catch (e) { console.error('apfdExportar', e); showToast('❌ Erro ao exportar: ' + e.message); }
 }
 
 window.apfdAbrir = apfdAbrir; window.apfdRapido = apfdRapido; window.apfdCarregar = apfdCarregar;
