@@ -31,6 +31,9 @@ function _patMontarPaginas() {
 }
 
 async function _patCarregar() {
+  _pat.pendentes = [];
+  try { _pat.pendentes = (await db.collection('patrimonio_orcamentos').where('status', '==', 'pendente').get()).docs.map(d => ({ id: d.id, ...d.data() })); }
+  catch (e) { console.warn('orçamentos pendentes (rodou a migration 064?)', e); }
   const [ti, it] = await Promise.all([db.collection('patrimonio_tipos').get(), db.collection('patrimonio_itens').get()]);
   _pat.tipos = ti.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   _pat.itens = it.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true }));
@@ -76,6 +79,7 @@ function _patPainel() {
       ${kpi('🔧 Precisam de reparo', `<span style="color:var(--warn);">${reparo.length}</span>`)}
       ${kpi('🗑️ Baixados', n(i => i.situacao === 'baixado'))}
     </div>
+    ${_patPainelOrcamentos()}
     <div class="frtp-card"><div class="frtp-title">Por tipo de item</div>${linhas ? `<div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">Estoque</th><th class="n">Destinados</th><th class="n">Reparo</th><th class="n">Baixados</th></tr></thead><tbody>${linhas}</tbody></table></div>` : '<div class="frtp-vazio">Nenhum item registrado. Comece em Inventário → Registrar doação.</div>'}</div>
     <div class="frtp-card"><div class="frtp-title">O que está em cada local</div>${casas ? `<div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Local</th><th>Itens</th><th class="n">Total</th></tr></thead><tbody>${casas}</tbody></table></div>` : '<div class="frtp-vazio">Nenhum item destinado ainda.</div>'}</div>
     <div class="frtp-card"><div class="frtp-title">🔧 Precisam de manutenção</div>${reparo.length ? `<div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Código</th><th>Item</th><th>Onde está</th><th></th></tr></thead><tbody>${reparo.map(i => `<tr><td><b>${_patEsc(i.codigo)}</b></td><td>${_patEsc(i.tipoNome)}${i.descricao ? ' — ' + _patEsc(i.descricao) : ''}</td><td>${_patEsc(_patOnde(i))}</td><td class="n"><button class="btn btn-outline btn-sm" onclick="patFicha('${i.id}')">👁 Ver</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="frtp-vazio">Nenhum item precisando de reparo.</div>'}</div>`;
@@ -171,6 +175,27 @@ function patNovaDoacao() {
     <div style="font-size:12px;color:var(--text-muted);">Com quantidade maior que 1, cada unidade ganha um código próprio.</div>`,
     '<button class="btn btn-primary" id="pat-ok" onclick="patSalvarDoacao()">Salvar</button>');
 }
+// Fotos de celular são grandes: reduz para no máximo 1600px antes de enviar (se não der, envia o original).
+async function _patReduzirImagem(arq) {
+  if (!/^image\/(jpe?g|png|webp)$/i.test(arq.type || '') || arq.size < 600 * 1024 || typeof createImageBitmap !== 'function') return arq;
+  try {
+    const img = await createImageBitmap(arq);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.82));
+    return blob && blob.size < arq.size ? new File([blob], arq.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : arq;
+  } catch (e) { console.warn('reduzir imagem', e); return arq; }
+}
+async function _patEnviarArquivo(arquivo, prefixo) {
+  const final = await _patReduzirImagem(arquivo);
+  const nome = final.name.normalize('NFD').replace(/[^\w.\-]+/g, '_');
+  const up = await storage.ref(`pedidos/patrimonio/${prefixo || ''}${Date.now()}_${nome}`).put(final);
+  return up.ref.getDownloadURL();
+}
+const _patFalhaArquivo = (oque, e) => alert(`${oque}\n\nMotivo informado pelo servidor: ${e.message || e}\n\nTire um print desta mensagem.`);
+
 async function _patProximoNumero(prefixo) {
   const snap = await db.collection('patrimonio_itens').get();
   const re = new RegExp('^' + prefixo + '-(\\d+)$');
@@ -188,11 +213,8 @@ async function patSalvarDoacao() {
   const criados = [];
   try {
     if (arquivo) {
-      try {
-        const nome = arquivo.name.normalize('NFD').replace(/[^\w.\-]+/g, '_');
-        const up = await storage.ref(`pedidos/patrimonio/${Date.now()}_${nome}`).put(arquivo);
-        base.fotoPath = await up.ref.getDownloadURL();
-      } catch (e) { console.warn('patrimonio foto', e); showToast('⚠️ A foto não subiu; o item será salvo sem ela.'); }
+      try { base.fotoPath = await _patEnviarArquivo(arquivo); }
+      catch (e) { console.warn('patrimonio foto', e); _patFalhaArquivo('A foto não subiu. O item será salvo sem ela e você pode enviar depois em "Ver".', e); }
     }
     let num = await _patProximoNumero(tipo.prefixo);
     for (let k = 0; k < qtd; k++) {
@@ -275,20 +297,34 @@ async function patFicha(id) {
   try { const s = await db.collection('patrimonio_movimentos').where('itemId', '==', id).get(); movs = s.docs.map(d => d.data()); } catch (e) { console.warn('histórico', e); }
   const quando = m => String(m.criadoEm?.toDate ? m.criadoEm.toDate().toISOString() : m.criadoEm || '');
   movs.sort((a, b) => quando(b).localeCompare(quando(a)));
-  const rot = { entrada: '📥 Entrada', destinacao: '🚚 Destinado', retorno: '↩ Voltou ao estoque', estado: '🔧 Estado alterado', baixa: '🗑️ Baixa' };
+  let orcs = [], orcErro = '';
+  try { const s = await db.collection('patrimonio_orcamentos').where('itemId', '==', id).get(); orcs = s.docs.map(d => ({ id: d.id, ...d.data() })); }
+  catch (e) { console.warn('orçamentos', e); orcErro = e.message; }
+  orcs.sort((a, b) => quando(b).localeCompare(quando(a)));
+  _pat.orcs = orcs;
+  let fotoUrl = '';
+  if (i.fotoPath) { try { fotoUrl = await urlArquivoPedido(i.fotoPath) || ''; } catch (e) { console.warn('foto', e); } }
+  const ehPdf = /\.pdf$/i.test(i.fotoPath || '');
+  const foto = `<div class="pat-foto">${!i.fotoPath ? '<div class="pat-foto-vazia">📷 Este item ainda não tem foto</div>'
+      : ehPdf ? `<button class="btn btn-outline btn-sm" onclick="verArquivoPedido('${_patEsc(i.fotoPath)}')">📄 Abrir o arquivo anexado</button>`
+      : fotoUrl ? `<img src="${_patEsc(fotoUrl)}" alt="Foto de ${_patEsc(i.codigo)}" title="Clique para ampliar" onclick="verArquivoPedido('${_patEsc(i.fotoPath)}')">`
+      : '<div class="pat-foto-vazia">⚠️ Não consegui abrir a foto salva</div>'}
+    <label class="btn btn-outline btn-sm">${i.fotoPath ? '🔄 Trocar foto' : '➕ Adicionar foto'}<input type="file" accept="image/*,.pdf" style="display:none;" onchange="patEnviarFoto('${i.id}',this)"></label></div>`;
+  const rot = { orcamento: '💰 Orçamento', manutencao: '🛠️ Manutenção concluída', entrada: '📥 Entrada', destinacao: '🚚 Destinado', retorno: '↩ Voltou ao estoque', estado: '🔧 Estado alterado', baixa: '🗑️ Baixa' };
   const linha = (r, v) => `<div style="display:flex;gap:10px;font-size:13px;padding:4px 0;border-bottom:1px solid var(--border);"><span style="min-width:110px;color:var(--text-muted);">${r}</span><span>${v}</span></div>`;
   const baixado = i.situacao === 'baixado';
   _patModal(`${_patEsc(i.codigo)} — ${_patEsc(i.tipoNome)}`, `
+    ${foto}
     ${linha('Detalhes', _patEsc(i.descricao || '—'))}
     ${linha('Onde está', _patEsc(_patOnde(i)) + (i.setor && i.situacao === 'destinado' ? ` · ${_patEsc(i.setor)}` : ''))}
     ${linha('Doador', _patEsc(i.doador || '—'))}
     ${linha('Entrada', _patData(i.dataEntrada))}
     ${linha('Observação', _patEsc(i.obs || '—'))}
-    ${i.fotoPath ? `<button class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="verArquivoPedido('${_patEsc(i.fotoPath)}')">📷 Ver foto</button>` : ''}
     ${baixado ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:14px;">
       <div style="min-width:180px;">${_patCampo('Estado', `<select class="form-select" id="pat-f-estado">${_patOpts(Object.entries(_PAT_ESTADO).map(([k, v]) => [k, v[0]]), i.estado)}</select>`)}</div>
       <div style="flex:1;min-width:180px;">${_patCampo('O que aconteceu', '<input class="form-input" id="pat-f-obs" placeholder="Ex.: não está gelando">')}</div>
       <button class="btn btn-primary btn-sm" style="margin-bottom:14px;" onclick="patSalvarEstado('${i.id}')">Salvar estado</button></div>`}
+    ${_patBlocoOrcamentos(i, orcs, orcErro)}
     <div style="font-weight:700;margin:12px 0 4px;">Histórico</div>
     ${movs.length ? movs.map(m => `<div style="font-size:12.5px;padding:5px 0;border-bottom:1px solid var(--border);"><b>${rot[m.tipo] || _patEsc(m.tipo)}</b> · ${_patData(m.data)}${m.paraLocal && m.tipo !== 'estado' ? ` → ${_patEsc(m.paraLocal)}` : ''}${m.responsavel ? ` · recebeu: ${_patEsc(m.responsavel)}` : ''}${m.obs ? ` · ${_patEsc(m.obs)}` : ''}<span style="color:var(--text-muted);">${m.criadoPor ? ' — ' + _patEsc(m.criadoPor) : ''}</span></div>`).join('') : '<div class="frtp-vazio">Sem histórico.</div>'}`,
     baixado ? '' : `<button class="btn btn-outline" style="color:var(--danger);" onclick="patBaixar('${i.id}')">🗑️ Dar baixa</button>`, 660);
@@ -326,6 +362,131 @@ function patExportar() {
   a.download = `patrimonio_${_patHoje()}.csv`; a.click();
 }
 
+// ── Orçamentos de manutenção (migration 064) ───────────────────────────
+const _patBRL = v => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+function _patLerValor(t) {
+  let v = String(t || '').replace(/[R$\s]/g, '');
+  if (v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, '');
+  return /^\d+(\.\d{1,2})?$/.test(v) ? Number(v) : NaN;
+}
+const _patPapel = () => (typeof currentUserData !== 'undefined' && currentUserData?.role) || '';
+const _patPodeAprovar = etapa => (etapa === 'coord' ? ['coordenador', 'admin'] : ['gerente', 'diretor', 'admin']).includes(_patPapel());
+
+function _patBlocoOrcamentos(i, orcs, erro) {
+  const cab = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 6px;"><b>💰 Orçamentos de manutenção</b>${!erro && i.situacao !== 'baixado' ? `<button class="btn btn-primary btn-sm" onclick="patNovoOrcamento('${i.id}')">➕ Novo orçamento</button>` : ''}</div>`;
+  if (erro) return cab + `<div style="font-size:12.5px;padding:8px 12px;border-radius:8px;background:var(--warn-bg);">Os orçamentos ainda não estão disponíveis. Falta rodar o SQL 064 no Supabase.<br><small>${_patEsc(erro)}</small></div>`;
+  if (!orcs.length) return cab + '<div class="frtp-vazio">Nenhum orçamento lançado para este item.</div>';
+  const etapa = (o, k, rotulo, por, em) => em ? `<span class="pat-etapa ok">✅ ${rotulo}: ${_patEsc(por || '')}</span>`
+    : o.status === 'recusado' ? ''
+    : _patPodeAprovar(k) ? `<button class="btn btn-primary btn-sm" onclick="patAprovarOrcamento('${i.id}','${o.id}','${k}')">Aprovar (${rotulo})</button>`
+    : `<span class="pat-etapa">⏳ Aguardando ${rotulo.toLowerCase()}</span>`;
+  const selo = { pendente: ['Aguardando aprovação', 'var(--warn)'], aprovado: ['Aprovado', 'var(--ok)'], recusado: ['Recusado', 'var(--danger)'] };
+  return cab + orcs.map(o => {
+    const [txt, cor] = selo[o.status] || selo.pendente;
+    return `<div class="pat-orc">
+      <div class="pat-orc-topo"><b>${_patEsc(o.fornecedor)}</b><b>${_patBRL(o.valor)}</b></div>
+      <div class="pat-orc-info"><span style="color:${cor};font-weight:700;">${o.concluidoEm ? 'Serviço concluído em ' + _patData(o.concluidoEm) : txt}</span> · ${_patData(o.data)}${o.prazo ? ' · prazo: ' + _patEsc(o.prazo) : ''}${o.criadoPor ? ' · lançado por ' + _patEsc(o.criadoPor) : ''}</div>
+      ${o.descricao ? `<div class="pat-orc-info">${_patEsc(o.descricao)}</div>` : ''}
+      ${o.status === 'recusado' ? `<div class="pat-orc-info">Recusado por ${_patEsc(o.recusadoPor || '')}: ${_patEsc(o.motivoRecusa || '')}</div>` : ''}
+      <div class="pat-orc-acoes">
+        ${o.arquivoPath ? `<button class="btn btn-outline btn-sm" onclick="verArquivoPedido('${_patEsc(o.arquivoPath)}')">📎 Ver arquivo</button>` : ''}
+        ${etapa(o, 'coord', 'Coordenação', o.aprovCoordPor, o.aprovCoordEm)}
+        ${etapa(o, 'gerente', 'Gerência', o.aprovGerentePor, o.aprovGerenteEm)}
+        ${o.status === 'pendente' && (_patPodeAprovar('coord') || _patPodeAprovar('gerente')) ? `<button class="btn btn-outline btn-sm" style="color:var(--danger);" onclick="patRecusarOrcamento('${i.id}','${o.id}')">Recusar</button>` : ''}
+        ${o.status === 'aprovado' && !o.concluidoEm && i.situacao !== 'baixado' ? `<button class="btn btn-outline btn-sm" onclick="patConcluirManutencao('${i.id}','${o.id}')">🛠️ Serviço concluído</button>` : ''}
+      </div></div>`;
+  }).join('');
+}
+function _patPainelOrcamentos() {
+  const linhas = (_pat.pendentes || []).map(o => {
+    const i = _pat.itens.find(x => x.id === o.itemId); if (!i) return '';
+    const falta = [!o.aprovCoordEm && 'coordenação', !o.aprovGerenteEm && 'gerência'].filter(Boolean).join(' e ');
+    return `<tr><td><b>${_patEsc(i.codigo)}</b> ${_patEsc(i.tipoNome)}</td><td>${_patEsc(o.fornecedor)}</td><td class="n">${_patBRL(o.valor)}</td><td>Falta ${falta}</td><td class="n"><button class="btn btn-outline btn-sm" onclick="patFicha('${i.id}')">👁 Ver</button></td></tr>`;
+  }).join('');
+  return linhas ? `<div class="frtp-card"><div class="frtp-title">💰 Orçamentos aguardando aprovação</div><div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Item</th><th>Fornecedor</th><th class="n">Valor</th><th>Situação</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div></div>` : '';
+}
+function patNovoOrcamento(id) {
+  const i = _pat.itens.find(x => x.id === id); if (!i) return;
+  const sups = typeof suppliersCache !== 'undefined' && Array.isArray(suppliersCache) ? suppliersCache : [];
+  _patModal(`➕ Orçamento — ${_patEsc(i.codigo)} ${_patEsc(i.tipoNome)}`, `
+    ${_patCampo('Fornecedor / técnico *', `<input class="form-input" id="pat-o-forn" list="pat-o-forns"><datalist id="pat-o-forns">${sups.map(f => `<option value="${_patEsc(f.nome)}">`).join('')}</datalist>`)}
+    <div style="display:flex;gap:12px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:130px;">${_patCampo('Valor (R$) *', '<input class="form-input" id="pat-o-valor" inputmode="decimal" placeholder="0,00">')}</div>
+      <div style="flex:1;min-width:150px;">${_patCampo('Data do orçamento', `<input type="date" class="form-input" id="pat-o-data" value="${_patHoje()}">`)}</div>
+      <div style="flex:1;min-width:130px;">${_patCampo('Prazo do serviço', '<input class="form-input" id="pat-o-prazo" placeholder="Ex.: 5 dias">')}</div>
+    </div>
+    ${_patCampo('O que será feito', '<textarea class="form-input" id="pat-o-desc" rows="3" placeholder="Ex.: troca do motor e limpeza"></textarea>')}
+    ${_patCampo('Arquivo do orçamento (foto ou PDF)', '<input type="file" accept="image/*,.pdf" class="form-input" id="pat-o-arq">')}`,
+    `<button class="btn btn-outline" onclick="patFicha('${id}')">‹ Voltar ao item</button><button class="btn btn-primary" id="pat-ok" onclick="patSalvarOrcamento('${id}')">Salvar orçamento</button>`);
+}
+async function patSalvarOrcamento(id) {
+  const fornecedor = _patVal('pat-o-forn'), valor = _patLerValor(_patVal('pat-o-valor'));
+  if (!fornecedor) return showToast('⚠️ Informe o fornecedor.');
+  if (!(valor >= 0)) return showToast('⚠️ Informe o valor, por exemplo 350,00.');
+  const dados = { itemId: id, fornecedor, valor, data: _patVal('pat-o-data') || _patHoje(), prazo: _patVal('pat-o-prazo'), descricao: _patVal('pat-o-desc'), criadoPor: _patNome() };
+  const arq = document.getElementById('pat-o-arq')?.files?.[0];
+  _patOcupado(true, 'Salvando…');
+  if (arq) {
+    try { dados.arquivoPath = await _patEnviarArquivo(arq, 'orc_'); dados.arquivoNome = arq.name; }
+    catch (e) { _patFalhaArquivo('O arquivo não subiu e o orçamento NÃO foi salvo.', e); return _patOcupado(false, 'Salvar orçamento'); }
+  }
+  try {
+    await db.collection('patrimonio_orcamentos').add(dados);
+    await _patMovimento(id, { tipo: 'orcamento', obs: `${fornecedor} · ${_patBRL(valor)}` });
+    showToast('✅ Orçamento lançado. Aguardando aprovação.');
+  } catch (e) { showToast('❌ Erro: ' + e.message); return _patOcupado(false, 'Salvar orçamento'); }
+  await _patReabrir(id);
+}
+async function _patReabrir(id) { await _patRecarregar(); await patFicha(id); }
+async function _patGravarOrcamento(orcId, dados) {
+  await db.collection('patrimonio_orcamentos').doc(orcId).update(dados);
+}
+async function patAprovarOrcamento(itemId, orcId, etapa) {
+  const o = (_pat.orcs || []).find(x => x.id === orcId); if (!o || !_patPodeAprovar(etapa)) return;
+  const rotulo = etapa === 'coord' ? 'coordenação' : 'gerência';
+  if (!confirm(`Aprovar pela ${rotulo} o orçamento de ${o.fornecedor}, ${_patBRL(o.valor)}?`)) return;
+  const agora = new Date().toISOString();
+  try {
+    await _patGravarOrcamento(orcId, etapa === 'coord' ? { aprovCoordPor: _patNome(), aprovCoordEm: agora } : { aprovGerentePor: _patNome(), aprovGerenteEm: agora });
+    await _patMovimento(itemId, { tipo: 'orcamento', obs: `Aprovado pela ${rotulo}: ${o.fornecedor} · ${_patBRL(o.valor)}` });
+    showToast('✅ Aprovação registrada.');
+  } catch (e) { showToast('❌ Não foi possível aprovar: ' + e.message); }
+  await _patReabrir(itemId);
+}
+async function patRecusarOrcamento(itemId, orcId) {
+  const o = (_pat.orcs || []).find(x => x.id === orcId); if (!o) return;
+  const motivo = prompt(`Recusar o orçamento de ${o.fornecedor}, ${_patBRL(o.valor)}.\n\nMotivo:`);
+  if (motivo == null) return;
+  if (!motivo.trim()) return showToast('⚠️ Informe o motivo da recusa.');
+  try {
+    await _patGravarOrcamento(orcId, { recusadoPor: _patNome(), recusadoEm: new Date().toISOString(), motivoRecusa: motivo.trim() });
+    await _patMovimento(itemId, { tipo: 'orcamento', obs: `Recusado: ${o.fornecedor} · ${_patBRL(o.valor)} · ${motivo.trim()}` });
+    showToast('Orçamento recusado.');
+  } catch (e) { showToast('❌ Erro: ' + e.message); }
+  await _patReabrir(itemId);
+}
+async function patConcluirManutencao(itemId, orcId) {
+  const o = (_pat.orcs || []).find(x => x.id === orcId); if (!o) return;
+  if (!confirm(`O serviço de ${o.fornecedor} foi concluído?\n\nO item volta para "Bom estado".`)) return;
+  try {
+    await _patGravarOrcamento(orcId, { concluidoEm: _patHoje() });
+    await _patAtualizar(itemId, { estado: 'bom' });
+    await _patMovimento(itemId, { tipo: 'manutencao', obs: `${o.fornecedor} · ${_patBRL(o.valor)}` });
+    showToast('✅ Manutenção concluída.');
+  } catch (e) { showToast('❌ Erro: ' + e.message); }
+  await _patReabrir(itemId);
+}
+async function patEnviarFoto(id, input) {
+  const arq = input.files?.[0]; if (!arq) return;
+  showToast('Enviando a foto…');
+  try {
+    await _patAtualizar(id, { fotoPath: await _patEnviarArquivo(arq) });
+    showToast('✅ Foto salva.');
+  } catch (e) { console.warn('patrimonio foto', e); return _patFalhaArquivo('A foto não foi salva.', e); }
+  await _patReabrir(id);
+}
+
 // ── Tipos de item ──────────────────────────────────────────────────────
 function _patTipos() {
   const qtd = {}; _pat.itens.forEach(i => { qtd[i.tipoId] = (qtd[i.tipoId] || 0) + 1; });
@@ -358,5 +519,5 @@ async function patSalvarTipo() {
   await _patRecarregar();
 }
 
-Object.assign(window, { patCarregarPagina, patFiltro, patSelecionar, patNovaDoacao, patSalvarDoacao, patDestinar, patDestinarSelecionados, patConfirmarDestino, patDevolver, patFicha, patSalvarEstado, patBaixar, patExportar, patSalvarTipo });
+Object.assign(window, { patCarregarPagina, patFiltro, patSelecionar, patNovaDoacao, patSalvarDoacao, patDestinar, patDestinarSelecionados, patConfirmarDestino, patDevolver, patFicha, patSalvarEstado, patBaixar, patExportar, patSalvarTipo, patNovoOrcamento, patSalvarOrcamento, patAprovarOrcamento, patRecusarOrcamento, patConcluirManutencao, patEnviarFoto });
 _patMontarPaginas();

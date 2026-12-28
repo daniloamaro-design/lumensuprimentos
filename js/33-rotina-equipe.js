@@ -515,6 +515,7 @@ const _ALERTA_FONTES = [
   { tabela: 'coord_rotina_sugestoes', campo: 'lida', valor: false, icone: '💬', texto: n => n + (n === 1 ? ' sugestão nova da equipe' : ' sugestões novas da equipe'), pagina: 'coord-rotina', aba: 'inbox' },
   { tabela: 'orders', campo: 'status', valor: 'andamento', icone: '💰', texto: n => n + (n === 1 ? ' pedido com orçamento para decidir' : ' pedidos com orçamento para decidir'), pagina: 'all-orders' },
   { tabela: 'orders', campo: 'status', valor: 'aguardando_estoque', icone: '🏪', texto: n => n + (n === 1 ? ' pedido aguardando avaliação de estoque' : ' pedidos aguardando avaliação de estoque'), pagina: 'all-orders' },
+  { tabela: 'patrimonio_orcamentos', campo: 'status', valor: 'pendente', icone: '🔧', texto: n => n + (n === 1 ? ' orçamento de manutenção para aprovar' : ' orçamentos de manutenção para aprovar'), pagina: 'pat-painel' },
   { tabela: 'var_solicitacoes', campo: 'status', valor: 'em_proposta', icone: '🛒', texto: n => n + (n === 1 ? ' item de Variedades em aprovação' : ' itens de Variedades em aprovação'), pagina: 'var-solicitacoes' },
 ];
 
