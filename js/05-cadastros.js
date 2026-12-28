@@ -51,17 +51,7 @@ async function loadUsers() {
               <label style="font-size:11px;font-weight:700;color:#D4890A;text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:4px;">Tipo de Acesso *</label>
               <select class="form-select" id="approve-role-${d.id}" style="font-size:13px;padding:7px 10px;" onchange="onApproveRoleChange('${d.id}')">
                 <option value="">Selecione o perfil...</option>
-                <option value="coordenador">🏠 Coordenador</option>
-                <option value="admin">👑 Admin</option>
-                <option value="diretor">🏅 Diretor</option>
-                <option value="gerente">⭐ Gerente</option>
-                <option value="financeiro">💰 Financeiro</option>
-                <option value="compras">🛒 Compras</option>
-                <option value="estoque">📦 Estoque</option>
-                <option value="escritorio">🖥️ Escritório</option>
-                <option value="csl">🏗️ CSL</option>
-                <option value="coord_csl">👷 Coord. CSL</option>
-                <option value="usuario">🏠 Usuário</option>
+                ${usrOpcoes()}
               </select>
             </div>
             <div id="house-field-${d.id}" style="display:none;">
@@ -96,7 +86,9 @@ async function loadUsers() {
       usuario:    ['badge-gray',   '🏠 Usuário'],
       user:       ['badge-gray',   '🏠 Usuário'],
     };
-    const [cls, label] = map[r] || ['badge-gray', r || 'Usuário'];
+    let [cls, label] = map[r] || ['badge-gray', r || 'Usuário'];
+    const nome = window.PERFIS?.[r]?.nome;   // nome alterado ou perfil criado na aba Perfis
+    if (nome) label = (label === r ? '🔑' : label.split(' ')[0]) + ' ' + String(nome).replace(/[<>&]/g, '');
     return `<span class="badge ${cls}">${label}</span>`;
   };
   const pagObjApproved = paginar(approved, usersApprovedPage);
@@ -168,6 +160,7 @@ async function updateUserStatus(uid, status, house, role) {
 function abrirEditarUsuario(u) {
   document.getElementById('edit-user-id').value   = u.id;
   document.getElementById('edit-user-name').value = u.name || '';
+  document.getElementById('edit-user-role').innerHTML = usrOpcoes();
   document.getElementById('edit-user-role').value = u.role || 'usuario';
   const houseSel = document.getElementById('edit-user-house');
   if (houseSel && houseSel.options.length <= 1) {

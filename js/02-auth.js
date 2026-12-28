@@ -467,6 +467,14 @@ async function showApp() {
   document.querySelectorAll('.modulo-btn').forEach(b =>
     b.classList.toggle('ativo', b.dataset.mod === 'suprimentos'));
 
+  // Perfil criado na tela (acesso restrito): entra direto na primeira aba liberada.
+  if (String(role).startsWith('p_')) {
+    const paginas = [...(permSetDe(role) || [])];
+    const primeira = ['pat-painel', 'pat-inventario', 'pat-locais', 'pat-tipos'].find(p => paginas.includes(p));
+    if (primeira) goPage(primeira);
+    return;
+  }
+
   if (isAdminLevel) {
     goPage('dashboard');
     restaurarEstadoPaineis();

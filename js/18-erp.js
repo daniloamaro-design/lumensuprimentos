@@ -2566,6 +2566,8 @@ const _ROLES_ROTULO = { diretor: 'Diretor', gerente: 'Gerente', coordenador: 'Co
 // permitia desmarcar Passagens/Fretes/Diretoria sem efeito nenhum.
 function permSetDe(role) {
   if (role === 'admin') return 'ALL';
+  // Perfil criado na tela Usuários → Perfis: só as abas marcadas (se não carregou, nada).
+  if (String(role).startsWith('p_')) return new Set(window.PERFIS?.[role]?.paginas || []);
   const m = window.PERMISSOES;
   const fb = window.FALLBACK_PERMS && window.FALLBACK_PERMS[role];
   const base = m && m[role] ? m[role] : fb;         // Set vindo do banco, senão a matriz padrão
@@ -2579,6 +2581,7 @@ function permSetDe(role) {
 window.permSetDe = permSetDe;
 
 async function carregarPermissoes() {
+  if (typeof carregarPerfis === 'function') await carregarPerfis();
   try {
     const snap = await db.collection('role_permissions').get();
     const map = {};
@@ -2597,7 +2600,9 @@ window.carregarPermissoes = carregarPermissoes;
 // Aplica as permissões à barra lateral: esconde itens não permitidos, seções
 // vazias e botões de módulo sem nenhuma página liberada. Roda DEPOIS do showApp.
 function aplicarPermissoesSidebar(role) {
-  const vePat = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role);
+  const perfil = String(role).startsWith('p_') ? window.PERFIS?.[role] : null;
+  const vePat = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role) || !!perfil?.paginas?.length;
+  document.body.classList.toggle('pat-so-ver', String(role).startsWith('p_') && !perfil?.podeAlterar);
   ['btn-mod-patrimonio', 'sidebar-patrimonio'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = vePat ? '' : 'none'; });
   const ps = permSetDe(role);
   if (ps === 'ALL' || ps == null) return;           // admin/desconhecido: showApp decide
@@ -2645,7 +2650,7 @@ function loadPermissoesUI() {
 
   let html = '<div class="perm-scroll"><table class="perm-table"><thead><tr>'
     + '<th class="perm-pg">Página</th>';
-  _ROLES_EDIT.forEach(r => html += `<th title="${r}">${_ROLES_ROTULO[r]}</th>`);
+  _ROLES_EDIT.forEach(r => html += `<th title="${r}">${frtEsc(window.PERFIS?.[r]?.nome || _ROLES_ROTULO[r])}</th>`);
   html += '</tr></thead><tbody>';
   grupos.forEach(g => {
     html += `<tr class="perm-sec"><td colspan="${_ROLES_EDIT.length + 1}">${frtEsc(g.titulo)}</td></tr>`;

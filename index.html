@@ -29,7 +29,7 @@
   <!-- SheetJS para leitura e exportação de Excel -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
-  <link rel="stylesheet" href="css/estilos.css?v=31">
+  <link rel="stylesheet" href="css/estilos.css?v=32">
 </head>
 <body>
 
@@ -1056,6 +1056,7 @@
         <button class="btn btn-outline" id="usr-aba-pendentes" style="width:auto;" onclick="usrAba('pendentes')">⏳ Aguardando aprovação <span id="usr-qtd-pendentes"></span></button>
         <button class="btn btn-outline" id="usr-aba-novo" style="width:auto;" onclick="usrAba('novo')">➕ Novo usuário</button>
         <button class="btn btn-outline" id="usr-aba-revogados" style="width:auto;" onclick="usrAba('revogados')">🚫 Acessos revogados</button>
+        <button class="btn btn-outline" id="usr-aba-perfis" style="width:auto;" onclick="usrAba('perfis')">🏷️ Perfis</button>
       </div>
       <div class="card" id="usr-painel-pendentes" style="display:none;">
         <div class="card-header"><div class="card-header-title">Aguardando Aprovação</div></div>
@@ -1078,6 +1079,10 @@
           <div style="font-size:12px;color:var(--text-muted);">A pessoa recebe um e-mail com um link para criar a própria senha.</div>
           <button class="btn btn-primary" id="novo-user-ok" onclick="usrCriar()">Criar usuário</button>
         </div>
+      </div>
+      <div class="card" id="usr-painel-perfis" style="display:none;">
+        <div class="card-header"><div class="card-header-title">🏷️ Perfis de acesso</div></div>
+        <div class="card-body" id="usr-perfis-conteudo"></div>
       </div>
       <div class="card" id="usr-painel-revogados" style="display:none;">
         <div class="card-header"><div class="card-header-title">🚫 Acesso Revogado</div></div>
@@ -3945,10 +3950,10 @@
      SCRIPTS
      ════════════════════════════════════════════════════════════ -->
 <script src="js/01-core.js?v=10"></script>
-<script src="js/02-auth.js?v=14"></script>
+<script src="js/02-auth.js?v=15"></script>
 <script src="js/03-navegacao.js?v=2"></script>
 <script src="js/04-percapita.js?v=32"></script>
-<script src="js/05-cadastros.js?v=5"></script>
+<script src="js/05-cadastros.js?v=6"></script>
 <script src="js/06-pedidos.js?v=42"></script>
 <script src="js/07-estoque-ia-form.js?v=11"></script>
 <script src="js/08-orcamento-casas.js?v=16"></script>
@@ -3962,7 +3967,7 @@
 <script src="js/16-chat-ia.js?v=2"></script>
 <script src="js/17-metas-wrappers.js?v=2"></script>
 <script src="js/cidades-brasil.js?v=1"></script>
-<script src="js/18-erp.js?v=78"></script>
+<script src="js/18-erp.js?v=79"></script>
 <script src="js/19-dashboard-diretoria.js?v=10"></script>
 <script src="js/20-percapita-diretoria.js?v=2"></script>
 <!-- CHAT IA FLUTUANTE -->
@@ -4065,8 +4070,8 @@
 <script src="js/35-conferencia-nf.js?v=6"></script>
 <script src="js/36-aprovados-fornecedor.js?v=2"></script>
 <script src="js/37-recalc-vencimentos.js?v=1"></script>
-<script src="js/38-patrimonio.js?v=5"></script>
-<script src="js/39-usuarios.js?v=1"></script>
+<script src="js/38-patrimonio.js?v=6"></script>
+<script src="js/39-usuarios.js?v=2"></script>
 
 <!-- MODAL: NOVA SOLICITAÇÃO DE VARIEDADES -->
 <div class="modal-overlay hidden" id="modal-nova-var">

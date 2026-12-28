@@ -1,17 +1,18 @@
 // Usuários: sub-abas, cadastro de novo usuário pela gestão e tela de criar/trocar senha.
 
 function usrAba(aba) {
-  ['ativos', 'pendentes', 'novo', 'revogados'].forEach(a => {
+  ['ativos', 'pendentes', 'novo', 'revogados', 'perfis'].forEach(a => {
     const painel = document.getElementById('usr-painel-' + a);
     const botao = document.getElementById('usr-aba-' + a);
     if (painel) painel.style.display = a === aba ? '' : 'none';
     if (botao) botao.className = 'btn ' + (a === aba ? 'btn-primary' : 'btn-outline');
   });
+  if (aba === 'perfis') usrPerfis();
   if (aba === 'novo') {
     const casa = document.getElementById('novo-user-house');
     if (casa && casa.options.length <= 1) casa.innerHTML = '<option value="">Selecione a casa...</option>' + CASAS.map(c => `<option value="${c}">${c}</option>`).join('');
     const perfil = document.getElementById('novo-user-role');
-    if (perfil && !perfil.options.length) perfil.innerHTML = '<option value="">Selecione o perfil...</option>' + document.getElementById('edit-user-role').innerHTML;
+    if (perfil) { const atual = perfil.value; perfil.innerHTML = '<option value="">Selecione o perfil...</option>' + usrOpcoes(); perfil.value = atual; }
     if (perfil) usrPerfilNovo();
   }
 }
@@ -91,4 +92,95 @@ window._sb?.auth.onAuthStateChange((evento, sessao) => {
   if (sessao && (evento === 'PASSWORD_RECOVERY' || window._recuperandoSenha || sessao.user?.user_metadata?.definir_senha)) usrTelaSenha();
 });
 
+// ── Perfis de acesso: nomes editáveis e perfis novos (acesso ao Patrimônio) ──
+const _USR_BASE = [['coordenador', '🏠', 'Coordenador'], ['admin', '👑', 'Admin'], ['diretor', '🏅', 'Diretor'], ['gerente', '⭐', 'Gerente'], ['financeiro', '💰', 'Financeiro'], ['compras', '🛒', 'Compras'], ['estoque', '📦', 'Estoque'], ['escritorio', '🖥️', 'Escritório'], ['csl', '🏗️', 'CSL'], ['coord_csl', '👷', 'Coord. CSL'], ['usuario', '🏠', 'Usuário']];
+const _USR_ABAS_PAT = [['pat-painel', 'Painel'], ['pat-inventario', 'Estoque'], ['pat-locais', 'Locais'], ['pat-tipos', 'Tipos de Item']];
+const _usrEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const _usrPersonalizados = () => Object.values(window.PERFIS || {}).filter(p => p.personalizado).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+function usrRotulo(id) {
+  const base = _USR_BASE.find(b => b[0] === id);
+  return window.PERFIS?.[id]?.nome || (base ? base[2] : '');
+}
+function usrIcone(id) { const base = _USR_BASE.find(b => b[0] === id); return base ? base[1] : '🔑'; }
+function usrOpcoes() {
+  const ids = [..._USR_BASE.map(b => b[0]), ..._usrPersonalizados().map(p => p.id)];
+  return ids.map(id => `<option value="${_usrEsc(id)}">${usrIcone(id)} ${_usrEsc(usrRotulo(id))}</option>`).join('');
+}
+
+async function usrPerfis() {
+  const cont = document.getElementById('usr-perfis-conteudo');
+  cont.innerHTML = 'Carregando...';
+  try { await db.collection('perfis').get(); }
+  catch (e) { cont.innerHTML = `<div style="color:var(--danger);">Para usar os perfis, rode a migration 066 no Supabase.<br><small>${_usrEsc(e.message)}</small></div>`; return; }
+  await carregarPerfis();
+  const abas = p => _USR_ABAS_PAT.filter(a => (p.paginas || []).includes(a[0])).map(a => a[1]).join(', ');
+  const linha = (id, detalhe, acoes) => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border);">
+    <div style="flex:1;min-width:200px;"><b>${usrIcone(id)} ${_usrEsc(usrRotulo(id))}</b><div style="font-size:12px;color:var(--text-muted);">${detalhe}</div></div>${acoes}</div>`;
+  cont.innerHTML = `
+    <button class="btn btn-primary btn-sm" style="width:auto;" onclick="usrEditarPerfil('')">➕ Criar perfil</button>
+    <div style="font-weight:700;margin:16px 0 2px;">Perfis criados por você</div>
+    ${_usrPersonalizados().map(p => linha(p.id, `Patrimônio: ${_usrEsc(abas(p))} · ${p.podeAlterar ? 'consulta e altera' : 'só consulta'}`,
+      `<button class="btn btn-outline btn-sm" onclick="usrEditarPerfil('${p.id}')">✏️ Editar</button><button class="btn btn-outline btn-sm" style="color:var(--danger);" onclick="usrExcluirPerfil('${p.id}')">Excluir</button>`)).join('') || '<div style="font-size:13px;color:var(--text-muted);padding:8px 0;">Nenhum ainda.</div>'}
+    <div style="font-weight:700;margin:16px 0 2px;">Perfis do sistema</div>
+    ${_USR_BASE.map(b => linha(b[0], 'Acesso já definido pelo sistema; aqui muda só o nome.', `<button class="btn btn-outline btn-sm" onclick="usrEditarPerfil('${b[0]}')">✏️ Renomear</button>`)).join('')}`;
+}
+
+function usrEditarPerfil(id) {
+  const atual = window.PERFIS?.[id] || {};
+  const novo = !id || !!atual.personalizado;
+  const marcado = v => v ? ' checked' : '';
+  usrFecharPerfil();
+  const tela = document.createElement('div');
+  tela.id = 'usr-perfil';
+  tela.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px;';
+  tela.innerHTML = `<div style="background:var(--surface,#fff);color:var(--text,#111);border-radius:14px;padding:22px;width:100%;max-width:440px;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px;">
+    <div style="font-size:17px;font-weight:800;">${id ? '✏️ Editar perfil' : '➕ Criar perfil'}</div>
+    <div><label class="form-label">Nome do perfil *</label><input class="form-input" id="usr-perfil-nome" maxlength="40" value="${_usrEsc(id ? usrRotulo(id) : '')}" placeholder="Ex.: Equipe de Manutenção"></div>
+    ${!novo ? '' : `<div><div class="form-label">Módulo 📦 Patrimônio — abas que este perfil vê *</div>
+      ${_USR_ABAS_PAT.map(a => `<label style="display:flex;gap:8px;align-items:center;padding:4px 0;"><input type="checkbox" class="usr-perfil-aba" value="${a[0]}"${marcado((atual.paginas || []).includes(a[0]))}> ${a[1]}</label>`).join('')}</div>
+      <label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="usr-perfil-alterar"${marcado(atual.podeAlterar)}> <span><b>Pode alterar</b><br><small style="color:var(--text-muted);">Cadastrar, enviar, conferir, dar baixa e lançar orçamento. Sem marcar, só consulta. Aprovar orçamento continua com coordenação e gerência.</small></span></label>`}
+    <div style="display:flex;gap:8px;justify-content:flex-end;"><button class="btn btn-outline" onclick="usrFecharPerfil()">Cancelar</button><button class="btn btn-primary" style="width:auto;" id="usr-perfil-ok" onclick="usrSalvarPerfil('${_usrEsc(id)}')">Salvar</button></div>
+  </div>`;
+  document.body.appendChild(tela);
+}
+function usrFecharPerfil() { document.getElementById('usr-perfil')?.remove(); }
+
+async function usrSalvarPerfil(id) {
+  const atual = window.PERFIS?.[id] || {};
+  const novo = !id || !!atual.personalizado;
+  const nome = document.getElementById('usr-perfil-nome').value.trim();
+  if (!nome) return showToast('⚠️ Informe o nome do perfil.');
+  const todos = [..._USR_BASE.map(b => b[0]), ..._usrPersonalizados().map(p => p.id)];
+  if (todos.some(o => o !== id && usrRotulo(o).toLowerCase() === nome.toLowerCase())) return showToast('⚠️ Já existe um perfil com esse nome.');
+  const dados = { nome, personalizado: novo, paginas: [], podeAlterar: false };
+  if (novo) {
+    dados.paginas = [...document.querySelectorAll('.usr-perfil-aba:checked')].map(c => c.value);
+    dados.podeAlterar = document.getElementById('usr-perfil-alterar').checked;
+    if (!dados.paginas.length) return showToast('⚠️ Marque pelo menos uma aba.');
+  }
+  const botao = document.getElementById('usr-perfil-ok'); botao.disabled = true;
+  try {
+    const chave = id || 'p_' + Date.now().toString(36);
+    await db.collection('perfis').doc(chave).set(dados);
+    await carregarPerfis();
+    usrFecharPerfil(); showToast('✅ Perfil salvo.'); usrPerfis(); loadUsers();
+  } catch (e) { botao.disabled = false; showToast('❌ Erro: ' + e.message); }
+}
+
+async function usrExcluirPerfil(id) {
+  const uso = await db.collection('users').where('role', '==', id).get();
+  if (uso.size) return showToast(`⚠️ Há ${uso.size} usuário(s) com esse perfil (inclusive revogados). Troque o perfil deles antes.`);
+  if (!confirm(`Excluir o perfil "${usrRotulo(id)}"?`)) return;
+  try { await db.collection('perfis').doc(id).delete(); await carregarPerfis(); showToast('Perfil excluído.'); usrPerfis(); }
+  catch (e) { showToast('❌ Erro: ' + e.message); }
+}
+
+async function carregarPerfis() {
+  try {
+    const snap = await db.collection('perfis').get();
+    window.PERFIS = Object.fromEntries(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+  } catch (e) { console.warn('perfis (rodou a migration 066?)', e.message); window.PERFIS = window.PERFIS || {}; }
+}
+
+Object.assign(window, { usrRotulo, usrOpcoes, usrPerfis, usrEditarPerfil, usrFecharPerfil, usrSalvarPerfil, usrExcluirPerfil, carregarPerfis });
 Object.assign(window, { usrAba, usrPerfilNovo, usrCriar, usrSalvarSenha });
