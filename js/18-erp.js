@@ -2684,23 +2684,31 @@ function loadPermissoesUI() {
     if (itens.length) grupos.push({ titulo, itens });
   });
 
-  const permDe = r => {
-    const m = window.PERMISSOES;
-    return (m && m[r]) ? new Set(m[r]) : new Set((window.FALLBACK_PERMS && window.FALLBACK_PERMS[r]) || []);
-  };
-  const cur = {}; _ROLES_EDIT.forEach(r => cur[r] = permDe(r));
+  // Todos os perfis (os mesmos de Usuários → Perfis), menos os excluídos.
+  const perfis = _usrTodos().filter(r => !window.PERFIS?.[r]?.oculto);
+  // Perfil com abas escolhidas em Usuários → Perfis (e o Admin) aparece aqui só para consulta.
+  const travado = r => r === 'admin' || usrPerfilAjustado(r);
+  const acesso = {}; perfis.forEach(r => acesso[r] = permSetDe(r));
+  const tem = (r, pg) => r === 'admin' || !!acesso[r]?.has(pg);
 
-  let html = '<div class="perm-scroll"><table class="perm-table"><thead><tr>'
-    + '<th class="perm-pg">Página</th>';
-  _ROLES_EDIT.forEach(r => html += `<th title="${r}">${frtEsc(window.PERFIS?.[r]?.nome || _ROLES_ROTULO[r])}</th>`);
+  let html = `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+    <label style="font-weight:700;">Ver perfil:</label>
+    <select class="form-select" id="perm-perfil" style="width:auto;min-width:220px;" onchange="permFiltrar()"><option value="">Todos os perfis</option>${perfis.map(r => `<option value="${r}">${usrIcone(r)} ${frtEsc(usrRotulo(r))}</option>`).join('')}</select>
+    <label id="perm-so-wrap" style="display:none;gap:6px;align-items:center;"><input type="checkbox" id="perm-so" onchange="permFiltrar()"> Mostrar só o que ele acessa</label>
+    <button class="btn btn-outline btn-sm" id="perm-editar" style="display:none;" onclick="usrEditarPerfil(document.getElementById('perm-perfil').value)">✏️ Editar este perfil</button>
+  </div>
+  <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Colunas com 🔒 são só para consulta aqui: esses perfis são ajustados em Editar.</div>
+  <div class="perm-scroll"><table class="perm-table"><thead><tr><th class="perm-pg">Página</th>`;
+  perfis.forEach(r => html += `<th data-col="${r}">${frtEsc(usrRotulo(r))}${travado(r) ? ' 🔒' : ''}</th>`);
   html += '</tr></thead><tbody>';
   grupos.forEach(g => {
-    html += `<tr class="perm-sec"><td colspan="${_ROLES_EDIT.length + 1}">${frtEsc(g.titulo)}</td></tr>`;
+    html += `<tr class="perm-sec"><td colspan="${perfis.length + 1}">${frtEsc(g.titulo)}</td></tr>`;
     g.itens.forEach(it => {
-      html += `<tr><td class="perm-pg">${frtEsc(it.label)}<div class="perm-key">${it.page}</div></td>`;
-      _ROLES_EDIT.forEach(r => {
-        const ck = cur[r].has(it.page) ? 'checked' : '';
-        html += `<td><input type="checkbox" data-role="${r}" data-page="${it.page}" ${ck}></td>`;
+      html += `<tr class="perm-linha" data-page="${it.page}"><td class="perm-pg">${frtEsc(it.label)}<div class="perm-key">${it.page}</div></td>`;
+      perfis.forEach(r => {
+        // Patrimônio segue regra própria nos perfis antigos: muda-se em Editar.
+        const fixo = travado(r) || it.page.startsWith('pat-');
+        html += `<td data-col="${r}"><input type="checkbox" data-role="${r}" data-page="${it.page}"${tem(r, it.page) ? ' checked' : ''}${fixo ? ' disabled' : ''}></td>`;
       });
       html += '</tr>';
     });
@@ -2708,17 +2716,43 @@ function loadPermissoesUI() {
   html += '</tbody></table></div>';
   cont.innerHTML = html;
 }
+// Mostra um perfil de cada vez (só esconde colunas: o que foi marcado e não salvo continua).
+function permFiltrar() {
+  const cont = document.getElementById('permissoes-conteudo');
+  const r = document.getElementById('perm-perfil').value;
+  const so = !!r && document.getElementById('perm-so').checked;
+  document.getElementById('perm-so-wrap').style.display = r ? 'flex' : 'none';
+  document.getElementById('perm-editar').style.display = r ? '' : 'none';
+  cont.querySelectorAll('[data-col]').forEach(el => { el.style.display = !r || el.dataset.col === r ? '' : 'none'; });
+  cont.querySelector('.perm-table').style.minWidth = r ? '0' : '';
+  cont.querySelectorAll('tr.perm-linha').forEach(tr => {
+    const marcada = !so || tr.querySelector(`input[data-role="${r}"]`).checked;
+    tr.style.display = marcada ? '' : 'none';
+  });
+  // título de grupo sem nenhuma linha visível some junto
+  cont.querySelectorAll('tr.perm-sec').forEach(sec => {
+    let tr = sec.nextElementSibling, algum = false;
+    while (tr && !tr.classList.contains('perm-sec')) { if (tr.style.display !== 'none') algum = true; tr = tr.nextElementSibling; }
+    sec.style.display = algum ? '' : 'none';
+    sec.firstElementChild.colSpan = r ? 2 : sec.parentElement.parentElement.querySelectorAll('thead th').length;
+  });
+}
+window.permFiltrar = permFiltrar;
 window.loadPermissoesUI = loadPermissoesUI;
 
 async function salvarPermissoes() {
   const btn = document.getElementById('perm-salvar');
   if (btn) { btn.disabled = true; btn.textContent = 'Salvando…'; }
   try {
-    const porRole = {}; _ROLES_EDIT.forEach(r => porRole[r] = []);
-    document.querySelectorAll('#permissoes-conteudo input[type=checkbox]').forEach(cb => {
-      if (cb.checked) porRole[cb.dataset.role].push(cb.dataset.page);
+    // Só os perfis editáveis nesta tela (os com 🔒 não são regravados).
+    const porRole = {};
+    document.querySelectorAll('#permissoes-conteudo input[type=checkbox][data-role]').forEach(cb => {
+      const r = cb.dataset.role;
+      if (r === 'admin' || usrPerfilAjustado(r)) return;
+      porRole[r] = porRole[r] || [];
+      if (cb.checked) porRole[r].push(cb.dataset.page);
     });
-    for (const r of _ROLES_EDIT) {
+    for (const r of Object.keys(porRole)) {
       await db.collection('role_permissions').doc(r).set({
         pages: porRole[r],
         atualizadoPor: (typeof currentUserData !== 'undefined' && currentUserData?.name) || null,

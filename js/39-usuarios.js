@@ -248,6 +248,7 @@ async function _usrGravar(chave, dados, aviso) {
     await db.collection('perfis').doc(chave).set(dados);
     await carregarPerfis();
     usrFecharPerfil(); showToast(aviso); usrPerfis(); loadUsers();
+    if (window._currentActivePage === 'permissoes') loadPermissoesUI();
   } catch (e) {
     if (botao) botao.disabled = false;
     showToast(/oculto|extras|modulos/.test(e.message) ? '❌ Falta rodar o código do banco (068).' : '❌ Erro: ' + e.message);
