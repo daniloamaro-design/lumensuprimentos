@@ -467,11 +467,12 @@ async function showApp() {
   document.querySelectorAll('.modulo-btn').forEach(b =>
     b.classList.toggle('ativo', b.dataset.mod === 'suprimentos'));
 
-  // Perfil criado na tela (acesso restrito): entra direto na primeira aba liberada.
+  // Perfil criado na tela: entra no primeiro módulo liberado (com mais de um, mostra a escolha).
   if (String(role).startsWith('p_')) {
-    const paginas = [...(permSetDe(role) || [])];
-    const primeira = ['pat-painel', 'pat-inventario', 'pat-locais', 'pat-tipos'].find(p => paginas.includes(p));
-    if (primeira) goPage(primeira);
+    const botoes = [...document.querySelectorAll('#modulo-switcher .modulo-btn')].filter(b => b.style.display !== 'none');
+    if (botoes.length) selecionarModulo(botoes[0].dataset.mod);
+    if (typeof abrirPaginaDoHash === 'function' && abrirPaginaDoHash()) return;
+    if (botoes.length > 1 && typeof mostrarTelaInicio === 'function') mostrarTelaInicio();
     return;
   }
 

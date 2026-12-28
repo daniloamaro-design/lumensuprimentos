@@ -31,7 +31,7 @@ function selecionarModulo(m) {
   const secoes = nav.querySelectorAll(`.sidebar-section[data-modulo="${m}"]`);
   for (const sec of secoes) {
     if (sec.offsetParent === null) continue;           // seção escondida por perfil
-    const item = sec.querySelector('.sidebar-item[data-page]');
+    const item = [...sec.querySelectorAll('.sidebar-item[data-page]')].find(i => getComputedStyle(i).display !== 'none');
     if (item && item.dataset.page) { goPage(item.dataset.page); return; }
   }
 }
@@ -2600,12 +2600,14 @@ window.carregarPermissoes = carregarPermissoes;
 // Aplica as permissões à barra lateral: esconde itens não permitidos, seções
 // vazias e botões de módulo sem nenhuma página liberada. Roda DEPOIS do showApp.
 function aplicarPermissoesSidebar(role) {
-  const perfil = String(role).startsWith('p_') ? window.PERFIS?.[role] : null;
-  const vePat = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role) || !!perfil?.paginas?.length;
-  document.body.classList.toggle('pat-so-ver', String(role).startsWith('p_') && !perfil?.podeAlterar);
+  const livre = String(role).startsWith('p_');   // perfil criado na tela Usuários → Perfis
+  const mods = livre ? usrModulos(window.PERFIS?.[role]) : {};
+  const vePat = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role) || !!mods.patrimonio;
+  document.body.classList.toggle('pat-so-ver', livre && mods.patrimonio !== 'alterar');
   ['btn-mod-patrimonio', 'sidebar-patrimonio'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = vePat ? '' : 'none'; });
   const ps = permSetDe(role);
   if (ps === 'ALL' || ps == null) return;           // admin/desconhecido: showApp decide
+  if (livre) return _aplicarPerfilLivre(ps, mods);
   document.querySelectorAll('#sidebar .sidebar-item[data-page]').forEach(it => {
     it.style.display = (ps.has(it.dataset.page) || it.dataset.page === 'minha-rotina') ? '' : 'none';
   });
@@ -2621,6 +2623,24 @@ function aplicarPermissoesSidebar(role) {
   });
 }
 window.aplicarPermissoesSidebar = aplicarPermissoesSidebar;
+
+// Perfil criado na tela: ignora as regras fixas por cargo e mostra exatamente as abas marcadas, no módulo marcado.
+function _aplicarPerfilLivre(ps, mods) {
+  document.getElementById('sidebar')?.classList.toggle('nivel-gestao', !!mods.coord);
+  const comItens = new Set();
+  document.querySelectorAll('#sidebar .sidebar-section').forEach(sec => {
+    const mod = sec.dataset.modulo;
+    const repetida = sec.id === 'sidebar-usuario' || sec.id === 'sidebar-csl';   // cópias das telas de Suprimentos
+    let algum = false;
+    sec.querySelectorAll('.sidebar-item').forEach(it => {   // itens sem data-page não são escolhíveis: ficam escondidos
+      const ver = !repetida && !!mods[mod] && ps.has(it.dataset.page);
+      it.style.display = ver ? '' : 'none';
+      if (ver && !(mods.coord && it.classList.contains('so-operacional'))) { algum = true; comItens.add(mod); }
+    });
+    sec.style.display = algum ? '' : 'none';
+  });
+  document.querySelectorAll('.modulo-btn').forEach(btn => { btn.style.display = comItens.has(btn.dataset.mod) ? '' : 'none'; });
+}
 
 // ── Tela de gestão de permissões (admin) ──
 function loadPermissoesUI() {
