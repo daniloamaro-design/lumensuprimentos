@@ -468,7 +468,11 @@ async function showApp() {
     b.classList.toggle('ativo', b.dataset.mod === 'suprimentos'));
 
   // Perfil criado na tela: entra no primeiro módulo liberado (com mais de um, mostra a escolha).
-  if (String(role).startsWith('p_')) {
+  if (typeof usrPerfilAjustado === 'function' && usrPerfilAjustado(role)) {
+    if (isAdminLevel) { loadPendingCount(); loadAjustesBadge(); }
+    if (isUsuario) {
+      ['order-house', 'mov-house'].forEach(id => { const el = document.getElementById(id); if (el) el.value = currentUserData.house || ''; });
+    }
     const botoes = [...document.querySelectorAll('#modulo-switcher .modulo-btn')].filter(b => b.style.display !== 'none');
     if (botoes.length) selecionarModulo(botoes[0].dataset.mod);
     if (typeof abrirPaginaDoHash === 'function' && abrirPaginaDoHash()) return;

@@ -2568,6 +2568,16 @@ function permSetDe(role) {
   if (role === 'admin') return 'ALL';
   // Perfil criado na tela Usuários → Perfis: só as abas marcadas (se não carregou, nada).
   if (String(role).startsWith('p_')) return new Set(window.PERFIS?.[role]?.paginas || []);
+  const ajuste = window.PERFIS?.[role];
+  if (ajuste && Object.keys(ajuste.modulos || {}).length) {
+    // Perfil antigo com abas escolhidas na tela; o que não é escolhível (usuários etc.) continua como era.
+    const ps = new Set(ajuste.paginas || []), padrao = _permPadrao(role);
+    ['users', 'produtividade', 'minha-rotina', 'permissoes'].forEach(p => { if (padrao?.has(p)) ps.add(p); });
+    return ps;
+  }
+  return _permPadrao(role);
+}
+function _permPadrao(role) {
   const m = window.PERMISSOES;
   const fb = window.FALLBACK_PERMS && window.FALLBACK_PERMS[role];
   const base = m && m[role] ? m[role] : fb;         // Set vindo do banco, senão a matriz padrão
@@ -2600,14 +2610,14 @@ window.carregarPermissoes = carregarPermissoes;
 // Aplica as permissões à barra lateral: esconde itens não permitidos, seções
 // vazias e botões de módulo sem nenhuma página liberada. Roda DEPOIS do showApp.
 function aplicarPermissoesSidebar(role) {
-  const livre = String(role).startsWith('p_');   // perfil criado na tela Usuários → Perfis
+  const livre = typeof usrPerfilAjustado === 'function' && usrPerfilAjustado(role);   // abas escolhidas em Usuários → Perfis
   const mods = livre ? usrModulos(window.PERFIS?.[role]) : {};
-  const vePat = ['admin', 'diretor', 'gerente', 'coordenador'].includes(role) || !!mods.patrimonio;
-  document.body.classList.toggle('pat-so-ver', livre && mods.patrimonio !== 'alterar');
+  const vePat = livre ? !!mods.patrimonio : ['admin', 'diretor', 'gerente', 'coordenador'].includes(role);
+  document.body.classList.toggle('pat-so-ver', livre && !!mods.patrimonio && mods.patrimonio !== 'alterar');
   ['btn-mod-patrimonio', 'sidebar-patrimonio'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = vePat ? '' : 'none'; });
   const ps = permSetDe(role);
   if (ps === 'ALL' || ps == null) return;           // admin/desconhecido: showApp decide
-  if (livre) return _aplicarPerfilLivre(ps, mods);
+  if (livre) return _aplicarPerfilLivre(ps, mods, role);
   document.querySelectorAll('#sidebar .sidebar-item[data-page]').forEach(it => {
     it.style.display = (ps.has(it.dataset.page) || it.dataset.page === 'minha-rotina') ? '' : 'none';
   });
@@ -2624,18 +2634,30 @@ function aplicarPermissoesSidebar(role) {
 }
 window.aplicarPermissoesSidebar = aplicarPermissoesSidebar;
 
-// Perfil criado na tela: ignora as regras fixas por cargo e mostra exatamente as abas marcadas, no módulo marcado.
-function _aplicarPerfilLivre(ps, mods) {
-  document.getElementById('sidebar')?.classList.toggle('nivel-gestao', !!mods.coord);
-  const comItens = new Set();
+// Abas escolhidas na tela: ignora as regras fixas por cargo e mostra exatamente o marcado, no módulo marcado.
+function _aplicarPerfilLivre(ps, mods, role) {
+  const gestao = ['diretor', 'gerente', 'coordenador'].includes(role);
+  const fixas = ['users', 'produtividade', 'permissoes'];
+  // Centro de custo, consumo etc. têm cópia em Suprimentos: só viram módulo Coordenador se houver algo exclusivo dele.
+  const gemeas = new Set([...document.querySelectorAll('#sidebar .sidebar-item.so-operacional')].map(i => i.dataset.page));
+  const soCoord = [...document.querySelectorAll('#sidebar .sidebar-section[data-modulo="coord"] .sidebar-item[data-page]')]
+    .some(i => ps.has(i.dataset.page) && !gemeas.has(i.dataset.page) && !fixas.includes(i.dataset.page));
+  const comoGestao = gestao || (!!mods.coord && (soCoord || !mods.suprimentos));
+  document.getElementById('sidebar')?.classList.toggle('nivel-gestao', comoGestao);
+  const comItens = new Set(), vistas = new Set();   // vistas: não repete a mesma aba no módulo
   document.querySelectorAll('#sidebar .sidebar-section').forEach(sec => {
+    if (sec.id === 'sidebar-minha-rotina') { if (sec.style.display !== 'none' && !role.startsWith('p_')) comItens.add(sec.dataset.modulo); return; }
     const mod = sec.dataset.modulo;
     const repetida = sec.id === 'sidebar-usuario' || sec.id === 'sidebar-csl';   // cópias das telas de Suprimentos
     let algum = false;
-    sec.querySelectorAll('.sidebar-item').forEach(it => {   // itens sem data-page não são escolhíveis: ficam escondidos
-      const ver = !repetida && !!mods[mod] && ps.has(it.dataset.page);
+    sec.querySelectorAll('.sidebar-item').forEach(it => {
+      const pg = it.dataset.page;
+      // itens sem data-page não são escolhíveis: só a gestão continua vendo, como antes
+      let ver = !repetida && (!pg ? gestao && !!mods[mod] : fixas.includes(pg) ? ps.has(pg) : !!mods[mod] && ps.has(pg));
+      const oculto = it.classList.contains(comoGestao ? 'so-operacional' : 'so-gestao');
+      if (ver && pg && !oculto) { if (vistas.has(mod + pg)) ver = false; else vistas.add(mod + pg); }
       it.style.display = ver ? '' : 'none';
-      if (ver && !(mods.coord && it.classList.contains('so-operacional'))) { algum = true; comItens.add(mod); }
+      if (ver && !oculto) { algum = true; comItens.add(mod); }
     });
     sec.style.display = algum ? '' : 'none';
   });

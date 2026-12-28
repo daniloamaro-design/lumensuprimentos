@@ -160,7 +160,7 @@ async function updateUserStatus(uid, status, house, role) {
 function abrirEditarUsuario(u) {
   document.getElementById('edit-user-id').value   = u.id;
   document.getElementById('edit-user-name').value = u.name || '';
-  document.getElementById('edit-user-role').innerHTML = usrOpcoes();
+  document.getElementById('edit-user-role').innerHTML = usrOpcoes(u.role);
   document.getElementById('edit-user-role').value = u.role || 'usuario';
   const houseSel = document.getElementById('edit-user-house');
   if (houseSel && houseSel.options.length <= 1) {
