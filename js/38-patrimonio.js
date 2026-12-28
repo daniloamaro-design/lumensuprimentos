@@ -619,9 +619,41 @@ function _patTipos() {
         <div style="flex:2;min-width:180px;">${_patCampo('Categoria', `<input class="form-input" id="pat-t-cat" list="pat-t-cats" placeholder="Ex.: Eletrodomésticos"><datalist id="pat-t-cats">${cats.map(c => `<option value="${_patEsc(c)}">`).join('')}</datalist>`)}</div>
         <button class="btn btn-primary btn-sm" id="pat-ok" style="margin-bottom:14px;" onclick="patSalvarTipo()">Cadastrar</button>
       </div></div>
-    <div class="frtp-card"><div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Tipo</th><th>Sigla</th><th>Categoria</th><th class="n">Itens</th></tr></thead>
-      <tbody>${_pat.tipos.map(t => `<tr><td>${_patEsc(t.nome)}</td><td>${_patEsc(t.prefixo)}</td><td>${_patEsc(t.categoria || '—')}</td><td class="n">${qtd[t.id] || 0}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="frtp-card"><div class="table-wrap"><table class="frtp-tab"><thead><tr><th>Tipo</th><th>Sigla</th><th>Categoria</th><th class="n">Itens</th><th></th></tr></thead>
+      <tbody>${_pat.tipos.map(t => `<tr><td>${_patEsc(t.nome)}</td><td>${_patEsc(t.prefixo)}</td><td>${_patEsc(t.categoria || '—')}</td><td class="n">${qtd[t.id] || 0}</td><td class="n"><button class="btn btn-outline btn-sm" onclick="patEditarTipo('${t.id}')">✏️ Editar</button></td></tr>`).join('')}</tbody></table></div></div>`;
 }
+const _patLimpaSigla = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 4);
+function patEditarTipo(id) {
+  const t = _pat.tipos.find(x => x.id === id); if (!t) return;
+  const emUso = _pat.itens.filter(i => i.tipoId === id).length;
+  const cats = [...new Set(_pat.tipos.map(x => x.categoria).filter(Boolean))].sort();
+  _patModal(`✏️ Editar tipo — ${_patEsc(t.nome)}`, `
+    ${_patCampo('Nome *', `<input class="form-input" id="pat-e-nome" value="${_patEsc(t.nome)}">`)}
+    ${_patCampo('Categoria', `<input class="form-input" id="pat-e-cat" list="pat-e-cats" value="${_patEsc(t.categoria || '')}" placeholder="Ex.: Eletrodomésticos"><datalist id="pat-e-cats">${cats.map(c => `<option value="${_patEsc(c)}">`).join('')}</datalist>`)}
+    ${_patCampo('Sigla do código', `<input class="form-input" id="pat-e-pref" maxlength="4" value="${_patEsc(t.prefixo)}"${emUso ? ' disabled' : ''}>`)}
+    ${emUso ? `<div style="font-size:12px;color:var(--text-muted);">A sigla não pode mudar porque já há ${emUso} ${emUso === 1 ? 'item cadastrado' : 'itens cadastrados'} com esse código.</div>` : ''}`,
+    `<button class="btn btn-primary" id="pat-ok" onclick="patSalvarEdicaoTipo('${id}')">Salvar</button>`, 480);
+}
+async function patSalvarEdicaoTipo(id) {
+  const t = _pat.tipos.find(x => x.id === id); if (!t) return;
+  const nome = _patVal('pat-e-nome'), categoria = _patVal('pat-e-cat');
+  const emUso = _pat.itens.filter(i => i.tipoId === id);
+  const prefixo = emUso.length ? t.prefixo : _patLimpaSigla(_patVal('pat-e-pref'));
+  if (!nome) return showToast('⚠️ Informe o nome do tipo.');
+  if (!prefixo) return showToast('⚠️ Informe a sigla (somente letras).');
+  if (_pat.tipos.some(x => x.id !== id && x.nome.toLowerCase() === nome.toLowerCase())) return showToast('⚠️ Já existe outro tipo com esse nome.');
+  if (_pat.tipos.some(x => x.id !== id && x.prefixo === prefixo)) return showToast('⚠️ Essa sigla já é usada por outro tipo.');
+  _patOcupado(true, 'Salvando…');
+  try {
+    await db.collection('patrimonio_tipos').doc(id).update({ nome, categoria, prefixo });
+    // Os itens guardam o nome do tipo: acompanha a mudança. Também acerta itens que ficaram com o nome antigo.
+    for (const i of emUso.filter(x => x.tipoNome !== nome)) await _patAtualizar(i.id, { tipoNome: nome });
+    if (_pat.f.tipo === t.nome) _pat.f.tipo = nome;
+    closeModal('modal-pat'); showToast('✅ Tipo atualizado.');
+  } catch (e) { console.error('patSalvarEdicaoTipo', e); showToast('❌ Erro: ' + e.message); _patOcupado(false, 'Salvar'); }
+  await _patRecarregar();
+}
+
 async function patSalvarTipo() {
   const nome = _patVal('pat-t-nome');
   if (!nome) return showToast('⚠️ Informe o nome do tipo.');
@@ -639,5 +671,5 @@ async function patSalvarTipo() {
   await _patRecarregar();
 }
 
-Object.assign(window, { patCarregarPagina, patFiltro, patSelecionar, patNovaDoacao, patSalvarDoacao, patDestinar, patDestinarSelecionados, patConfirmarDestino, patDevolver, patFicha, patSalvarEstado, patBaixar, patExportar, patSalvarTipo, patNovoOrcamento, patSalvarOrcamento, patAprovarOrcamento, patRecusarOrcamento, patConcluirManutencao, patEnviarFoto, patAba, patSetoresDe, patIrLocal, patAbrirLocal, patBuscaLocal, patNovaNoLocal, patConferir, patNovoSetor, patNovoLocal, patImprimirLocal });
+Object.assign(window, { patCarregarPagina, patFiltro, patSelecionar, patNovaDoacao, patSalvarDoacao, patDestinar, patDestinarSelecionados, patConfirmarDestino, patDevolver, patFicha, patSalvarEstado, patBaixar, patExportar, patSalvarTipo, patNovoOrcamento, patSalvarOrcamento, patAprovarOrcamento, patRecusarOrcamento, patConcluirManutencao, patEnviarFoto, patAba, patSetoresDe, patIrLocal, patAbrirLocal, patBuscaLocal, patNovaNoLocal, patConferir, patNovoSetor, patNovoLocal, patImprimirLocal, patEditarTipo, patSalvarEdicaoTipo });
 _patMontarPaginas();
