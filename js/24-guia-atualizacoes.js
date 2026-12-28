@@ -42,7 +42,7 @@ const GUIA_MODULOS = [
     ],
   },
   {
-    icon: '🏛️', titulo: 'Diretoria',
+    icon: '🤝', titulo: 'Diretoria',
     itens: [
       ['Dashboards executivos', 'Gasto per capita, indicadores gerais de todos os módulos — visão de alto nível, sem entrar no operacional do dia a dia.'],
     ],

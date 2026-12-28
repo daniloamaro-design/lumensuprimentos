@@ -136,7 +136,7 @@ function usrEditarPerfil(id) {
   tela.innerHTML = `<div style="background:var(--surface,#fff);color:var(--text,#111);border-radius:14px;padding:22px;width:100%;max-width:440px;max-height:90vh;overflow:auto;display:flex;flex-direction:column;gap:12px;">
     <div style="font-size:17px;font-weight:800;">${id ? '✏️ Editar perfil' : '➕ Criar perfil'}</div>
     <div><label class="form-label">Nome do perfil *</label><input class="form-input" id="usr-perfil-nome" maxlength="40" value="${_usrEsc(id ? usrRotulo(id) : '')}" placeholder="Ex.: Equipe de Manutenção"></div>
-    ${!novo ? '' : `<div><div class="form-label">Módulo 📦 Patrimônio — abas que este perfil vê *</div>
+    ${!novo ? '' : `<div><div class="form-label">Módulo 🏛️ Patrimônio — abas que este perfil vê *</div>
       ${_USR_ABAS_PAT.map(a => `<label style="display:flex;gap:8px;align-items:center;padding:4px 0;"><input type="checkbox" class="usr-perfil-aba" value="${a[0]}"${marcado((atual.paginas || []).includes(a[0]))}> ${a[1]}</label>`).join('')}</div>
       <label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="usr-perfil-alterar"${marcado(atual.podeAlterar)}> <span><b>Pode alterar</b><br><small style="color:var(--text-muted);">Cadastrar, enviar, conferir, dar baixa e lançar orçamento. Sem marcar, só consulta. Aprovar orçamento continua com coordenação e gerência.</small></span></label>`}
     <div style="display:flex;gap:8px;justify-content:flex-end;"><button class="btn btn-outline" onclick="usrFecharPerfil()">Cancelar</button><button class="btn btn-primary" style="width:auto;" id="usr-perfil-ok" onclick="usrSalvarPerfil('${_usrEsc(id)}')">Salvar</button></div>

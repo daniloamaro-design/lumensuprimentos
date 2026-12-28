@@ -27,7 +27,7 @@ function _patMontarPaginas() {
   const pag = (id, titulo, sub) => `<div class="page" id="page-${id}"><div class="page-header"><h1 class="page-title">${titulo}</h1></div>
     <div class="page-sub" style="margin-bottom:16px;margin-top:-14px;">${sub}</div><div id="${id}-conteudo"></div></div>`;
   ancora.insertAdjacentHTML('afterend',
-    pag('pat-painel', '📦 Painel de Patrimônio', 'O que recebemos, onde está e o que precisa de manutenção')
+    pag('pat-painel', '🏛️ Painel de Patrimônio', 'O que recebemos, onde está e o que precisa de manutenção')
     + pag('pat-inventario', '📥 Estoque', 'O que está guardado conosco: pronto para enviar ou precisando de manutenção. Registre aqui as doações que chegam')
     + pag('pat-locais', '🏠 Locais', 'Escolha um lugar para ver tudo o que está nele, separado por setor')
     + pag('pat-tipos', '🏷️ Tipos de Item', 'Cadastre os tipos de equipamento, móvel e outros itens que vocês recebem'));
