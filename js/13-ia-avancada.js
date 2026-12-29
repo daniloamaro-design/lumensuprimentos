@@ -158,7 +158,7 @@ async function runPrevisao() {
     const inicio = new Date(hoje); inicio.setDate(inicio.getDate() - janela);
     const deStr  = inicio.toISOString().slice(0,10);
     const movSnap   = await db.collection('movements').where('date', '>=', deStr).get();
-    const stockSnap = await db.collection('movements').get();
+    const stockSnap = await svCarregarMovements();
 
     const saldoAtual = {};
     stockSnap.docs.forEach(d => {

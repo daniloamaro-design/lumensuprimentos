@@ -783,7 +783,7 @@ async function resetPercapitaToDefault() {
 async function checkCriticalStock(manual = false) {
   if (manual) showToast('Verificando estoque crítico...');
 
-  const snap = await db.collection('movements').get();
+  const snap = await svCarregarMovements();
   const saldo = {};
   snap.docs.forEach(d => {
     const m = d.data();

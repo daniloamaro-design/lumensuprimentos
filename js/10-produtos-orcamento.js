@@ -463,7 +463,7 @@ async function _carregarDadosOrcamento() {
     db.collection('houses').get(),
     db.collection('percapitas').get(),
     db.collection('prices').get(),
-    db.collection('movements').get(),
+    svCarregarMovements(),   // estoque já somado pelo banco (baixar tudo estourava o tempo)
   ]);
 
   CASAS_TIPO = {};
