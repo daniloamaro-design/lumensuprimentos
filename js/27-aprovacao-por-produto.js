@@ -45,6 +45,34 @@ function _apfItensDoPedido(pedido) {
   return out;
 }
 
+// Pedido refeito com outra quantidade: a cotação salva guarda a antiga. Devolve os campos corrigidos
+// (itens e valores) ou null se não há o que mudar. Quantidade que o fornecedor digitou diferente
+// do pedido (caixa maior/menor) é mantida. Cotação já decidida pelo gerente não muda.
+function cotCorrigirQtds(pedido, q) {
+  if (q.statusGerente === 'aprovado' || q.statusGerente === 'recusado' || pedido.divisaoFornecedores?.etapa === 'final') return null;
+  const atual = {};
+  _apfItensDoPedido(pedido).forEach(i => { atual[i.key] = i.qty; });
+  let mudou = false;
+  const itens = (Array.isArray(q.itens) ? q.itens : []).map(it => {
+    const n = atual[it.catKey + '|' + it.prodId];
+    const manual = it.qtdPedido != null && Number(it.qty) !== Number(it.qtdPedido);
+    if (!n || manual || Number(it.qty) === n) return it;
+    mudou = true;
+    return { ...it, qty: n, qtdPedido: n, valorTotal: Math.round((Number(it.valorUnit) || 0) * n * 100) / 100 };
+  });
+  if (!mudou) return null;
+  const soma = chaves => Math.round(itens.filter(it => chaves(it.catKey + '|' + it.prodId))
+    .reduce((t, it) => t + (Number(it.valorUnit) || 0) * (Number(it.qty) || 0), 0) * 100) / 100;
+  const total = soma(k => atual[k]);
+  // depois da seleção do coordenador, "valor" é só a parte escolhida deste fornecedor
+  const porItem = pedido.divisaoFornecedores?.porItem;
+  const parte = q.statusCoordenador === 'aprovado' && porItem ? soma(k => atual[k] && porItem[k] === q.id) : 0;
+  const upd = { itens, valor: parte > 0 ? parte : total };
+  if (q.valorCotado != null) upd.valorCotado = total;
+  return upd;
+}
+window.cotCorrigirQtds = cotCorrigirQtds;
+
 // preço unitário real (cotado por item) de um item numa cotação, ou 0
 const _apfPreco = (q, key) => {
   const it = (Array.isArray(q.itens) ? q.itens : []).find(i => i.catKey + '|' + i.prodId === key);
@@ -76,7 +104,7 @@ function opcAbrirAprovacaoPorProduto(pedidoId) {
   const sel = {};
   const rascunho = pedido.divisaoFornecedores?.porItem || null;
   itens.forEach(i => {
-    if (rascunho && rascunho[i.key] !== undefined) { sel[i.key] = rascunho[i.key]; return; }
+    if (rascunho && (rascunho[i.key] === 'cancel' || cots.some(q => q.id === rascunho[i.key]))) { sel[i.key] = rascunho[i.key]; return; }
     // sugestão: fornecedor de menor preço que cotou o item
     const cand = cots.filter(_apfDetalhada).map(q => ({ id: q.id, p: _apfPreco(q, i.key) })).filter(x => x.p > 0).sort((a, b) => a.p - b.p);
     sel[i.key] = cand.length ? cand[0].id : '';

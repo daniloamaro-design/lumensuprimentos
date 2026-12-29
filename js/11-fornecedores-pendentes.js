@@ -630,6 +630,17 @@ async function initOrcPendentes() {
       }
     });
 
+    // Pedido refeito com outras quantidades: atualiza os orçamentos ainda não liberados pelo gerente.
+    for (const ped of opcPedidos) {
+      for (const q of cotsLocal[ped.id] || []) {
+        const upd = cotCorrigirQtds(ped, q);
+        if (!upd) continue;
+        Object.assign(q, upd);
+        try { await db.collection('quotations').doc(q.id).update(upd); }
+        catch (e) { console.warn('atualizar quantidades da cotação', q.id, e); }
+      }
+    }
+
     if (_run !== window._opcRunSeq) return; // uma atualização mais nova já assumiu
     opcCotacoes = cotsLocal;
 
