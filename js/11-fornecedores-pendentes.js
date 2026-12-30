@@ -630,6 +630,22 @@ async function initOrcPendentes() {
       }
     });
 
+    // Pedido que voltou para "andamento" (status desfeito) ainda tem a decisão do gerente gravada e sumia
+    // da tela. Devolve a decisão para "pendente" para poder autorizar de novo. A folga de 2 minutos evita
+    // mexer numa liberação que está sendo gravada agora.
+    for (const ped of opcPedidos) {
+      const cots = cotsLocal[ped.id] || [];
+      const recente = q => { const d = q.gerenteEm?.toDate ? q.gerenteEm.toDate() : new Date(q.gerenteEm || 0); return Date.now() - d.getTime() < 120000; };
+      if (!cots.some(q => q.statusGerente === 'aprovado') || cots.some(q => q.statusGerente === 'aprovado' && recente(q))) continue;
+      for (const q of cots) {
+        const upd = { statusGerente: 'pendente', status: q.statusCoordenador || 'pendente' };
+        Object.assign(q, upd);
+        opcAutorizados[q.id] = q.statusCoordenador === 'aprovado' ? true : q.statusCoordenador === 'recusado' ? false : null;
+        try { await db.collection('quotations').doc(q.id).update(upd); }
+        catch (e) { console.warn('reabrir cotação', q.id, e); }
+      }
+    }
+
     // Pedido refeito com outras quantidades: atualiza os orçamentos ainda não liberados pelo gerente.
     for (const ped of opcPedidos) {
       for (const q of cotsLocal[ped.id] || []) {

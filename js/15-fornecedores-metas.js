@@ -272,6 +272,24 @@ async function opcAprovarLoteCasa(casaNome, tipo) {
   const cotIds = pedidosCasa.flatMap(p => (opcCotacoes[p.id] || []).map(q => q.id));
   if (!cotIds.length) { showToast('Nenhuma cotação encontrada para esta casa.'); return; }
 
+  // Gerente: libera pedido por pedido (antes só marcava a cotação e o pedido ficava parado, sem lançamento).
+  if (tipo === 'gerente') {
+    const liberar = [], dividir = [];
+    pedidosCasa.forEach(p => {
+      const cots = (opcCotacoes[p.id] || []).filter(q => q.statusGerente !== 'recusado' && q.statusCoordenador !== 'recusado');
+      const doCoord = cots.filter(q => q.statusCoordenador === 'aprovado');
+      const escolha = doCoord.length === 1 ? doCoord[0] : (!doCoord.length && cots.length === 1 ? cots[0] : null);
+      if (escolha) liberar.push(escolha.id); else if (cots.length) dividir.push(p.code || p.id);
+    });
+    const aviso = dividir.length ? `\n\nFicam de fora (mais de um fornecedor, use "Aprovar por produto"): ${dividir.join(', ')}` : '';
+    if (!liberar.length) { showToast('Nada para liberar em lote. Use "Aprovar por produto".' + (dividir.length ? ' ' + dividir.join(', ') : '')); return; }
+    if (!confirm(`Liberar ${liberar.length} pedido(s) da casa "${casaNome}" como Gerente?${aviso}`)) return;
+    showToast(`⏳ Liberando ${liberar.length} pedido(s)...`);
+    for (const id of liberar) await opcGerenteDecisao(id, true);
+    initOrcPendentes();
+    return;
+  }
+
   const label = tipo === 'gerente' ? 'Gerente' : 'Coordenador';
   if (!confirm(`Aprovar TODAS as ${cotIds.length} cotação(ões) da casa "${casaNome}" como ${label}?`)) return;
 
